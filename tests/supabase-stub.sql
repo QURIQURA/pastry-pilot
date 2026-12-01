@@ -94,6 +94,15 @@ create table if not exists public.pilot_settings (
   popup_workflow jsonb not null default '[{"id":"PLANNING","label":"CONFIRMED"},{"id":"PREPARING","label":"MENU PLANNING"},{"id":"COMPLETED","label":"COMPLETED"}]'::jsonb,
   popup_next_number integer not null default 1
 );
+alter table public.pilot_settings add column if not exists product_lines jsonb;
+create table if not exists public.categories (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null,
+  name text not null,
+  parent_id uuid,
+  color text not null default '#D4D3CE',
+  sort_order integer not null default 0
+);
 create table if not exists public.order_production_sync_log (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null,

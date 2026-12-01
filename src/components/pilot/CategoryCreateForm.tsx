@@ -1,15 +1,14 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { categoriesQuery, currentUserId } from "@/lib/queries";
-import { flattenCategories } from "@/lib/pilot";
 import {
-  Field,
-  buttonClass,
-  inputClass,
-  primaryButtonClass,
-  selectClass,
-} from "./ui";
+  categoriesQuery,
+  currentUserId,
+  pilotSettingsQuery,
+  resolvedOrderProductLines,
+} from "@/lib/queries";
+import { flattenCategories } from "@/lib/pilot";
+import { Field, buttonClass, inputClass, primaryButtonClass, selectClass } from "./ui";
 
 export const DEFAULT_CATEGORY_COLOR = "#D4D3CE";
 
@@ -31,6 +30,10 @@ export function CategoryCreateForm({
   const [name, setName] = useState("");
   const [parentId, setParentId] = useState(defaultParentId);
   const [color, setColor] = useState(DEFAULT_CATEGORY_COLOR);
+  const settings = useQuery(pilotSettingsQuery());
+  const lines = resolvedOrderProductLines(settings.data?.product_lines);
+  // "" = 부모 카테고리의 라인을 따름(부모 없으면 미연결)
+  const [lineKey, setLineKey] = useState("");
 
   const create = useMutation({
     mutationFn: async () => {
@@ -42,6 +45,7 @@ export function CategoryCreateForm({
           name: name.trim(),
           parent_id: parentId || null,
           color,
+          product_line_key: lineKey || null,
         })
         .select("id")
         .single();
@@ -52,6 +56,7 @@ export function CategoryCreateForm({
       await queryClient.invalidateQueries({ queryKey: ["categories"] });
       setName("");
       setColor(DEFAULT_CATEGORY_COLOR);
+      setLineKey("");
       onCreated?.(id);
     },
   });
@@ -61,7 +66,9 @@ export function CategoryCreateForm({
       className="space-y-3"
       onSubmit={(e) => {
         e.preventDefault();
-        if (name.trim()) create.mutate();
+        // 바깥 폼(NEW PRODUCT 등)의 onSubmit으로 올라가지 않게(pastry-pilot#100)
+        e.stopPropagation();
+        if (name.trim() && !create.isPending) create.mutate();
       }}
     >
       <Field label="NAME">
@@ -80,13 +87,27 @@ export function CategoryCreateForm({
           onChange={(e) => setParentId(e.target.value)}
         >
           <option value="">NO PARENT</option>
-          {flattenCategories(categories.data ?? []).map(
-            ({ category, depth }) => (
-              <option key={category.id} value={category.id}>
-                {`${"— ".repeat(depth)}${category.name}`}
+          {flattenCategories(categories.data ?? []).map(({ category, depth }) => (
+            <option key={category.id} value={category.id}>
+              {`${"— ".repeat(depth)}${category.name}`}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="PRODUCT LINE">
+        <select
+          className={selectClass}
+          value={lineKey}
+          onChange={(e) => setLineKey(e.target.value)}
+        >
+          <option value="">{parentId ? "SAME AS PARENT" : "NO PRODUCT LINE"}</option>
+          {lines
+            .filter((l) => l.active || l.key === lineKey)
+            .map((l) => (
+              <option key={l.key} value={l.key}>
+                {l.label}
               </option>
-            )
-          )}
+            ))}
         </select>
       </Field>
       <Field label="COLOR">
@@ -110,11 +131,7 @@ export function CategoryCreateForm({
         </p>
       )}
       <div className="flex gap-2">
-        <button
-          type="submit"
-          className={primaryButtonClass}
-          disabled={create.isPending}
-        >
+        <button type="submit" className={primaryButtonClass} disabled={create.isPending}>
           CREATE
         </button>
         {onCancel && (
