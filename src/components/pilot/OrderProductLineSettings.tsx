@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { currentUserId, pilotSettingsQuery, resolvedOrderProductLines, type OrderProductLine } from "@/lib/queries";
-import { inputClass, buttonClass, primaryButtonClass } from "./ui";
+import { categoriesQuery, currentUserId, pilotSettingsQuery, resolvedOrderProductLines, type OrderProductLine } from "@/lib/queries";
+import { flattenCategories } from "@/lib/pilot";
+import { inputClass, buttonClass, primaryButtonClass, selectClass } from "./ui";
 
 export function OrderProductLineSettings() {
   const settings = useQuery(pilotSettingsQuery());
@@ -42,6 +43,19 @@ export function OrderProductLineSettings() {
   const toggle = (key: string) => {
     save.mutate(lines.map((p) => p.key === key ? { ...p, active: !p.active } : p));
   };
+  // PRODUCTS 카테고리 ↔ PRODUCT LINE 연결(pastry-pilot#100): categories.product_line_key = line key.
+  const categories = useQuery(categoriesQuery());
+  const categoryRows = flattenCategories(categories.data ?? []);
+  const knownKeys = new Set(lines.map((l) => l.key));
+  const linkCategory = useMutation({
+    mutationFn: async ({ id, key }: { id: string; key: string | null }) => {
+      const { error } = await supabase.from("categories").update({ product_line_key: key }).eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["categories"] });
+    },
+  });
   return <div className="space-y-3">
     <p className="text-xs text-muted-foreground">
       ORDERS → PRODUCTION DETAIL의 PRODUCT LINE 선택지를 관리합니다. 이름 변경 시 기존 주문의 연결은 유지됩니다.
@@ -67,6 +81,31 @@ export function OrderProductLineSettings() {
       <button className={primaryButtonClass} type="submit" disabled={save.isPending || !newName.trim()}>+ ADD LINE</button>
     </form>
     {save.isError && <p role="alert" className="text-xs text-destructive">{(save.error as Error).message}</p>}
+    <div className="space-y-1 pt-2">
+      <p className="label-caps text-xs text-muted-foreground">PRODUCT CATEGORIES → LINE</p>
+      <p className="text-xs text-muted-foreground">
+        PRODUCTS의 카테고리가 어느 PRODUCT LINE에 속하는지 연결합니다. 카테고리 드롭다운이 라인별로 묶여 표시되고,
+        하위 카테고리는 따로 정하지 않으면 상위 카테고리의 라인을 따릅니다. 제품의 카테고리 지정은 바뀌지 않습니다.
+      </p>
+      {categoryRows.length === 0 ? <p className="font-mono text-[10px] text-muted-foreground">NO PRODUCT CATEGORIES YET</p> :
+        <ul className="divide-y divide-border border border-border bg-card">
+          {categoryRows.map(({ category, depth }) => {
+            const key = category.product_line_key;
+            return <li key={category.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
+              <span className="min-w-0 flex-1 text-sm">{"— ".repeat(depth)}{category.name}</span>
+              <select className={selectClass + " w-auto min-w-44"} aria-label={`${category.name} product line`}
+                value={key ?? ""} disabled={linkCategory.isPending}
+                onChange={(e) => linkCategory.mutate({ id: category.id, key: e.target.value || null })}>
+                <option value="">{category.parent_id ? "SAME AS PARENT" : "NO PRODUCT LINE"}</option>
+                {lines.filter((l) => l.active || l.key === key).map((l) =>
+                  <option key={l.key} value={l.key}>{l.label}{l.active ? "" : " (INACTIVE)"}</option>)}
+                {key && !knownKeys.has(key) && <option value={key}>UNKNOWN LINE ({key})</option>}
+              </select>
+            </li>;
+          })}
+        </ul>}
+      {linkCategory.isError && <p role="alert" className="text-xs text-destructive">{(linkCategory.error as Error).message}</p>}
+    </div>
     <p className="font-mono text-[10px] text-muted-foreground">PRODUCT LINE은 제품(Product)과 별개인 사업 라인입니다. WANN Planner의 라인 카드 목록은 별도 설정이므로 신규 라인의 카드 표시 여부는 WANN에서도 확인해야 합니다.</p>
   </div>;
 }
