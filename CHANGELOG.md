@@ -4,6 +4,13 @@
 
 ---
 
+## 2026-12-01 (카테고리 생성 오류 수정 · 카테고리 ↔ PRODUCT LINE 연결)
+
+- PRODUCTS › NEW PRODUCT의 CATEGORY에서 `+ NEW CATEGORY`로 만든 카테고리가 저장되지 않고 화면이 새로고침되던 문제를 고쳤어요. 확인: NEW PRODUCT › CATEGORY › `+ NEW CATEGORY` › 이름 입력 › CREATE → 새 카테고리가 바로 선택돼요.
+- 카테고리를 SETTINGS › PRODUCT LINES의 라인에 연결할 수 있어요. 확인: SETTINGS › PRODUCT LINES 아래 `PRODUCT CATEGORIES → LINE`에서 카테고리마다 라인 선택.
+- 카테고리 드롭다운이 라인별로 묶여 보여요(연결 안 된 것은 `NO PRODUCT LINE`). 새 카테고리를 만들 때도 PRODUCT LINE을 고를 수 있어요.
+- 이름이 같은 `Confectionery Box` 카테고리는 같은 라인에 자동 연결돼요. 제품에 지정된 카테고리는 바뀌지 않아요.
+
 ## 2026-11-28 (데일리 작업 단계 · 선행 작업)
 
 - DAILY TASK · QUICK ADD에 `1차`/`2차`… 단계 선택이 생겼어요. 기본값은 지금 보고 있는 작업 탭이에요.
