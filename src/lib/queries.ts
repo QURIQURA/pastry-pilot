@@ -137,7 +137,7 @@ export const productSizesQuery = (productId: string) =>
           .order("is_default", { ascending: false })
           .order("created_at", { ascending: true }),
       );
-      return sharedStandardOptions(standards, profiles, productId);
+      return sharedStandardOptions(standards, profiles, productId, confectionery);
     },
   });
 
