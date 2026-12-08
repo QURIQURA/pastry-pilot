@@ -158,8 +158,8 @@ export function CakeSizeManager() {
     onSuccess: invalidate,
   });
 
-  // CUSTOM(멀티레이어) 규격은 아래 CustomSpecManager에서 따로 관리한다.
-  const rows = (sizes.data ?? []).filter((s) => s.kind !== "CUSTOM");
+  // CUSTOM(멀티레이어)·CONFECTIONERY 규격은 아래 각자의 매니저에서 따로 관리한다.
+  const rows = (sizes.data ?? []).filter((s) => s.kind !== "CUSTOM" && s.kind !== "CONFECTIONERY");
   const usageMap = usage.data ?? {};
   const mouldRows = mouldList.data ?? [];
 

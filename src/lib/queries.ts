@@ -2,7 +2,11 @@ import { compareMoulds } from "@/lib/mould-match";
 import { readPopupPlan } from "@/lib/popup";
 import { queryOptions } from "@tanstack/react-query";
 import { summarizeUsage } from "@/lib/product-usage";
-import { canonicalProfile, sharedStandardOptions } from "@/lib/shared-standard";
+import {
+  canonicalProfile,
+  isConfectioneryCategory,
+  sharedStandardOptions,
+} from "@/lib/shared-standard";
 import { productUsageCost, type VersionCostInfo } from "@/lib/cost";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
@@ -114,7 +118,17 @@ export const productSizesQuery = (productId: string) =>
   queryOptions({
     queryKey: ["product_sizes", productId],
     queryFn: async (): Promise<ProductSize[]> => {
-      const standards = unwrap(await supabase.from("cake_sizes").select("*").order("sort_order"));
+      const [standards, product, categories] = await Promise.all([
+        supabase.from("cake_sizes").select("*").order("sort_order").then(unwrap),
+        supabase
+          .from("products")
+          .select("category_id")
+          .eq("id", productId)
+          .maybeSingle()
+          .then(unwrap),
+        supabase.from("categories").select("id, parent_id, name, product_line_key").then(unwrap),
+      ]);
+      const confectionery = isConfectioneryCategory(categories ?? [], product?.category_id);
       const profiles = unwrap(
         await supabase
           .from("product_sizes")
@@ -2440,14 +2454,23 @@ export const stockCandidatesQuery = () =>
   queryOptions({
     queryKey: ["stock_candidates"],
     queryFn: async () => {
-      const [productsRes, standardsRes, sizesRes, componentsRes, existingRes] = await Promise.all([
-        supabase.from("products").select("id, name"),
-        supabase.from("cake_sizes").select("*"),
-        supabase.from("product_sizes").select("*"),
-        supabase.from("components").select("*").order("name"),
-        supabase.from("stock_items").select("product_size_id, component_id"),
-      ]);
-      for (const result of [productsRes, standardsRes, sizesRes, componentsRes, existingRes])
+      const [productsRes, standardsRes, sizesRes, componentsRes, existingRes, categoriesRes] =
+        await Promise.all([
+          supabase.from("products").select("id, name, category_id"),
+          supabase.from("cake_sizes").select("*"),
+          supabase.from("product_sizes").select("*"),
+          supabase.from("components").select("*").order("name"),
+          supabase.from("stock_items").select("product_size_id, component_id"),
+          supabase.from("categories").select("id, parent_id, name, product_line_key"),
+        ]);
+      for (const result of [
+        productsRes,
+        standardsRes,
+        sizesRes,
+        componentsRes,
+        existingRes,
+        categoriesRes,
+      ])
         if (result.error) throw result.error;
       const usedSizeIds = new Set(
         (existingRes.data ?? []).map((r) => r.product_size_id).filter(Boolean),
@@ -2457,14 +2480,23 @@ export const stockCandidatesQuery = () =>
       );
       const sizes = (productsRes.data ?? [])
         .flatMap((product) =>
-          sharedStandardOptions(standardsRes.data ?? [], sizesRes.data ?? [], product.id)
+          sharedStandardOptions(
+            standardsRes.data ?? [],
+            sizesRes.data ?? [],
+            product.id,
+            isConfectioneryCategory(categoriesRes.data ?? [], product.category_id),
+          )
             .filter((s) => !usedSizeIds.has(s.id))
             .map((s) => ({
               id: `${product.id}:${s.cake_size_id}`,
               productId: product.id,
               standardId: s.cake_size_id!,
               profileId: s.id,
-              label: `${product.name} · ${formatProductSizeLabel(s)}`,
+              label: `${product.name} · ${
+                formatProductSizeLabel(s) ||
+                (standardsRes.data ?? []).find((c) => c.id === s.cake_size_id)?.name ||
+                "?"
+              }`,
             })),
         )
         .sort((a, b) => a.label.localeCompare(b.label));
