@@ -17,12 +17,47 @@ export function canonicalProfile(
   };
 }
 
+/** Settings > Product Lines key for bite-size confectionery (정과 등). */
+export const CONFECTIONERY_LINE_KEY = "confectionery";
+
+type CategoryLike = {
+  id: string;
+  parent_id: string | null;
+  name: string;
+  product_line_key?: string | null;
+};
+
+/** 2026-12-08 (Issue #102): 카테고리(또는 상위 카테고리)가 Confectionery 라인에 연결돼 있거나
+ * 이름이 Confectionery이면 그 제품은 케익 사이즈 대신 CONFECTIONERY 규격만 쓴다. */
+export function isConfectioneryCategory(
+  categories: CategoryLike[],
+  categoryId: string | null | undefined,
+): boolean {
+  const byId = new Map(categories.map((c) => [c.id, c]));
+  let current = categoryId ? byId.get(categoryId) : undefined;
+  for (let guard = 0; current && guard < 20; guard += 1) {
+    if (current.product_line_key === CONFECTIONERY_LINE_KEY || /confection/i.test(current.name))
+      return true;
+    current = current.parent_id ? byId.get(current.parent_id) : undefined;
+  }
+  return false;
+}
+
+/** Confectionery 제품 → CONFECTIONERY 규격만, 그 외 제품 → CONFECTIONERY 제외(기존과 동일). */
+export function standardsForProduct<T extends { kind: string }>(
+  standards: T[],
+  confectionery: boolean,
+): T[] {
+  return standards.filter((s) => (s.kind === "CONFECTIONERY") === confectionery);
+}
+
 export function sharedStandardOptions(
   standards: Tables<"cake_sizes">[],
   profiles: ProductSize[],
   productId: string,
+  confectionery = false,
 ): ProductSize[] {
-  return standards.map((standard) => {
+  return standardsForProduct(standards, confectionery).map((standard) => {
     const matches = profiles.filter(
       (p) => p.product_id === productId && p.cake_size_id === standard.id,
     );

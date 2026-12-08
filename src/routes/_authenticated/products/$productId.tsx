@@ -22,6 +22,7 @@ import {
   productCostItemsQuery,
   productQuery,
   productSizesQuery,
+  cakeSizesQuery,
   versionIngredientsQuery,
   type OrderListRow,
   type ProductComponentRow,
@@ -268,6 +269,8 @@ function ProductDetailPage() {
   const categories = useQuery(categoriesQuery());
   const links = useQuery(productComponentsQuery(productId));
   const sizes = useQuery(productSizesQuery(productId));
+  const standards = useQuery(cakeSizesQuery());
+  const standardList = standards.data ?? [];
   // 2026-10-12 사용자 요청: 이 Product에 연결된 주문 — deliver date(pickup_at, 없으면
   // event_date) 기준 최신순으로 정렬해서 ORDERS 섹션에 보여준다.
   const productOrders = useQuery(ordersByProductQuery(productId));
@@ -336,6 +339,8 @@ function ProductDetailPage() {
   const invalidate = async () => {
     await queryClient.invalidateQueries({ queryKey: ["products"] });
     await queryClient.invalidateQueries({ queryKey: ["products", productId] });
+    // 카테고리가 바뀌면 Confectionery ↔ 케익 규격 목록이 달라진다(Issue #102).
+    await queryClient.invalidateQueries({ queryKey: ["product_sizes", productId] });
   };
 
   const updateProduct = useMutation({
@@ -668,7 +673,9 @@ function ProductDetailPage() {
                   <option value="">— 사이즈 선택 —</option>
                   {(sizes.data ?? []).map((size) => (
                     <option key={size.id} value={size.id}>
-                      {formatProductSizeLabel(size)}
+                      {formatProductSizeLabel(size) ||
+                        standardList.find((s) => s.id === size.cake_size_id)?.name ||
+                        "—"}
                     </option>
                   ))}
                 </select>

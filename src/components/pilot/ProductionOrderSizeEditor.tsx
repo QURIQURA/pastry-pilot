@@ -176,6 +176,18 @@ export function ProductionOrderSizeEditor({
                     {sizeText(s)} · #{s.id.slice(0, 8)}
                   </option>
                 ))}
+              {/* 2026-12-08 (Issue #102): 정과 등 Confectionery 제품 전용 규격 */}
+              {(standards.data ?? []).some((s) => s.kind === "CONFECTIONERY") && (
+                <optgroup label="CONFECTIONERY">
+                  {(standards.data ?? [])
+                    .filter((s) => s.kind === "CONFECTIONERY")
+                    .map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} · #{s.id.slice(0, 8)}
+                      </option>
+                    ))}
+                </optgroup>
+              )}
               {/* 2026-11-26 (Issue #69): SETTINGS에서 만든 CUSTOM 멀티레이어 규격 */}
               {(standards.data ?? []).some((s) => s.kind === "CUSTOM") && (
                 <optgroup label="CUSTOM">

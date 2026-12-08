@@ -8,6 +8,7 @@ import { MouldManager } from "@/components/pilot/MouldManager";
 import { PastryMeasurementGuide } from "@/components/pilot/PastryMeasurementGuide";
 import { CakeSizeManager } from "@/components/pilot/CakeSizeManager";
 import { CustomSpecManager } from "@/components/pilot/CustomSpecManager";
+import { ConfectionerySpecManager } from "@/components/pilot/ConfectionerySpecManager";
 import { SizeSpecManager } from "@/components/pilot/SizeSpecManager";
 import { BaseWeightManager } from "@/components/pilot/BaseWeightManager";
 import { TechniqueCategoryManager } from "@/components/pilot/TechniqueCategoryManager";
@@ -141,6 +142,8 @@ function SettingsPage() {
             <CakeSizeManager />
             {/* 2026-11-26 (Issue #69): 공용 완성 규격 하위 CUSTOM — 멀티레이어 × 레이어별 컴포넌트 세트 */}
             <CustomSpecManager />
+            {/* 2026-12-08 (Issue #102): Confectionery(정과 등) 제품 전용 규격 — 케익 사이즈와 분리 */}
+            <ConfectionerySpecManager />
           </div>
           <div className="min-w-0">
             <MouldManager />
