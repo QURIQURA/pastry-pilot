@@ -76,7 +76,7 @@ export function CurrentFormulaPanel({
       if (error) throw error;
       const { error: versionError } = await supabase
         .from("formula_versions")
-        .insert({ user_id, formula_id: data.id, version_number: 1, status: "CURRENT" });
+        .insert({ user_id, formula_id: data.id, version_number: 1 });
       if (versionError) throw versionError;
       return data.id;
     },
@@ -90,7 +90,7 @@ export function CurrentFormulaPanel({
     mutationFn: async (base: FormulaListRow) => {
       const user_id = await currentUserId();
       const baseVersionSummary = currentVersion(base);
-      if (!baseVersionSummary) throw new Error("기준 배합에 CURRENT 버전이 없습니다");
+      if (!baseVersionSummary) throw new Error("기준 배합에 버전이 없습니다");
 
       const { data: baseVersionFull, error: bvError } = await supabase
         .from("formula_versions")
@@ -127,7 +127,6 @@ export function CurrentFormulaPanel({
           user_id,
           formula_id: newFormula.id,
           version_number: 1,
-          status: "CURRENT",
           default_mould_id: baseVersionFull.default_mould_id,
           yield_quantity: baseVersionFull.yield_quantity,
           bath_water_g: baseVersionFull.bath_water_g,

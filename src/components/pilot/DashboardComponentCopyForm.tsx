@@ -37,8 +37,8 @@ async function withCleanup<T>(
 /**
  * 대시보드에서 "기존 COMPONENT를 복사해 새 COMPONENT를 만들고 이 오더의 WORK SESSION에 바로 넣기".
  * 2026-10-22 요청: 원본의 **최신 FORMULA VERSION 하나만** 복사한다(모든 버전을 복사하지 않음) —
- * 새 COMPONENT + FORMULA + V1(CURRENT)과 그 재료(보조 계량 포함)가 만들어진다.
- * (DuplicateComponentModal은 CURRENT 버전을 복사하는 별도 화면 — 이쪽은 가장 높은 version_number 기준.)
+ * 새 COMPONENT + FORMULA + V1과 그 재료(보조 계량 포함)가 만들어진다.
+ * (DuplicateComponentModal도 가장 높은 버전을 복사하는 별도 화면 — 이쪽은 가장 높은 version_number 기준.)
  */
 export function DashboardComponentCopyForm({
   sessionId,
@@ -107,7 +107,7 @@ export function DashboardComponentCopyForm({
           newComponentForWorkflow = newComp as typeof source.components;
         }
 
-        // 2) 새 FORMULA + 최신 버전 하나만 V1(CURRENT)으로
+        // 2) 새 FORMULA + 최신 버전 하나만 V1으로
         const { data: srcVersion, error: svErr } = await supabase
           .from("formula_versions")
           .select(
@@ -144,7 +144,6 @@ export function DashboardComponentCopyForm({
             user_id,
             formula_id: newFormula.id,
             version_number: 1,
-            status: "CURRENT",
             default_mould_id: srcVersion.default_mould_id,
             yield_quantity: srcVersion.yield_quantity,
             bath_water_g: srcVersion.bath_water_g,
@@ -273,7 +272,7 @@ export function DashboardComponentCopyForm({
 
 /**
  * 대시보드에서 "빈 새 COMPONENT"를 만들어 이 오더의 WORK SESSION에 바로 넣는다(2026-10-22).
- * 이름만 정하면 COMPONENT + FORMULA + 빈 V1(CURRENT)이 생기고, 재료/제작방법은 COMPONENT 페이지에서 채우면 된다.
+ * 이름만 정하면 COMPONENT + FORMULA + 빈 V1이 생기고, 재료/제작방법은 COMPONENT 페이지에서 채우면 된다.
  */
 export function DashboardComponentNewForm({
   sessionId,
@@ -311,7 +310,7 @@ export function DashboardComponentNewForm({
         if (fErr) throw fErr;
         const { data: version, error: vErr } = await supabase
           .from("formula_versions")
-          .insert({ user_id, formula_id: formula.id, version_number: 1, status: "CURRENT" })
+          .insert({ user_id, formula_id: formula.id, version_number: 1 })
           .select("id")
           .single();
         if (vErr) throw vErr;

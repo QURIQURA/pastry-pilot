@@ -148,7 +148,7 @@ export function ComponentBlendModal({ onClose }: { onClose: () => void }) {
             />
           </Field>
           <p className="text-xs text-muted-foreground">
-            원본 버전과 혼합할 중량을 선택하세요. 새 Component와 DRAFT Formula가 함께 생성됩니다.
+            원본 버전과 혼합할 중량을 선택하세요. 새 Component와 Formula가 함께 생성됩니다.
           </p>
           {sources.map((source, index) => (
             <div key={index} className="space-y-2 border border-border p-3">

@@ -61,7 +61,6 @@ export function ComponentFormulasSection({ componentId }: { componentId: string 
         user_id,
         formula_id: data.id,
         version_number: 1,
-        status: "DRAFT",
       });
       if (versionError) throw versionError;
       return data.id;

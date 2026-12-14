@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { formatDateTime } from "@/lib/datetime";
-import { versionLabel, type FormulaVersion } from "@/lib/formula";
+import { isArchivedStatus, versionLabel, type FormulaVersion } from "@/lib/formula";
 import { ingredientDisplayName } from "@/lib/pilot";
 import {
   formulaVersionResearchEvidenceQuery,
@@ -119,7 +119,7 @@ export function FormulaVersionResearch({
         }
       >
         <div className="mb-3 flex flex-wrap items-center gap-3 text-xs">
-          <StatusBadge status={version.status} />
+          {isArchivedStatus(version.status) && <StatusBadge status={version.status} />}
           <span>Created {formatDateTime(version.created_at)}</span>
           <span>Updated {formatDateTime(version.updated_at)}</span>
         </div>

@@ -53,7 +53,7 @@ import {
   parseNumber,
   toGrams,
   versionLabel,
-  type FormulaStatus,
+  isArchivedStatus,
   type FormulaVersion,
   type FormulaVersionBatch,
 } from "@/lib/formula";
@@ -805,7 +805,6 @@ function FormulaDetailPage() {
           user_id,
           formula_id: formulaId,
           version_number: nextNumber,
-          status: "DRAFT",
           default_mould_id: version?.default_mould_id ?? null,
           // 2026-10-19 "테이블 통합" 1단계: default_base_weight_id가 복사 누락되던 기존 버그를
           // 같이 고치고, 통합 default_capacity_id도 함께 채운다(dual-write).
@@ -1017,10 +1016,8 @@ function FormulaDetailPage() {
 
           <span className="mx-1 h-4 w-px bg-border" aria-hidden />
 
-          {/* VERSION — 버전 전환/CURRENT·ARCHIVE 지정. DRAFT/TESTING/SUPERSEDED/LOGGED 같은 세부
-            상태는 수동으로 고를 필요가 없다는 판단으로 CURRENT/ARCHIVE 두 가지만 남겼다(2026-09-22) —
-            SUPERSEDED는 다른 버전을 CURRENT로 바꿀 때 DB 트리거가 자동 처리하고, LOGGED는
-            Development Entry 저장 시 자동으로 붙는 값이라 여기서 고를 필요가 없다. */}
+          {/* VERSION — 버전 전환만. 적용 버전은 항상 버전 번호가 가장 높은 것이고(2026-11-13),
+            DRAFT/CURRENT 상태는 2026-12-14에 의미를 없앴다. status는 보관(ARCHIVED/SUPERSEDED) 표시용. */}
           <select
             className={`${compactSelectClass} w-auto`}
             value={versionId ?? ""}
@@ -2202,7 +2199,7 @@ function VersionHistory({
               {versionLabel(version.version_number)}
             </Link>
             <span className="flex-1 text-sm">{version.version_title || version.change_summary || "—"}</span>
-            <StatusBadge status={version.status} />
+            {isArchivedStatus(version.status) && <StatusBadge status={version.status} />}
             <span className="font-mono text-xs text-muted-foreground">
               {formatDateTime(version.created_at)}
             </span>
@@ -2265,7 +2262,7 @@ function NewVersionModal({
           }}
         >
           <p className="font-mono text-xs uppercase text-muted-foreground">
-            COPIES CURRENT INGREDIENT TABLE INTO A NEW DRAFT
+            COPIES CURRENT INGREDIENT TABLE INTO A NEW VERSION
           </p>
           <Field label="VERSION TITLE">
             <input className={inputClass} value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -2294,7 +2291,7 @@ function NewVersionModal({
           {failed && <p role="alert" className="text-sm text-destructive">Could not create the draft. Refresh the version list before retrying.</p>}
           <div className="flex gap-2">
             <button type="submit" className={primaryButtonClass} disabled={pending || !summary.trim()}>
-              CREATE DRAFT
+              CREATE VERSION
             </button>
             <button type="button" className={buttonClass} onClick={onCancel}>
               CANCEL

@@ -2191,8 +2191,8 @@ export const costDashboardQuery = () =>
   });
 
 /**
- * COST 탭 — "포뮬라 단가 비교"용(2026-10-13). 사용자가 고른 FORMULA들을 effective version(CURRENT
- * 우선, 없으면 최신 DRAFT/TESTING — pickEffectiveFormulaVersion과 동일 규칙) 기준으로 비교한다.
+ * COST 탭 — "포뮬라 단가 비교"용(2026-10-13). 사용자가 고른 FORMULA들을 effective version(버전 번호가
+ * 가장 높은 것 — pickEffectiveFormulaVersion) 기준으로 비교한다.
  * 기존 computeLineCosts/analyzeBatch를 그대로 재사용 — 별도 원가 계산 로직을 새로 만들지 않는다.
  * 재료 원가·배치 중량 등 원본 데이터는 전혀 변경하지 않고 조회만 한다.
  */
