@@ -1,10 +1,12 @@
 import { supabase } from "@/integrations/supabase/client";
+import { lockedSelectionIds, type LockSelection } from "@/lib/version-lock";
 
 /**
  * 2026-11-13 사용자 확정 — 레시피는 상태와 무관하게 "버전 번호가 가장 높은 것"이 항상 우선.
  * 진행 중인(완료·취소 아닌) 오더/세션의 컴포넌트 행과 제품의 하위 컴포넌트가 낡은 버전에 머물러 있으면
  * 최신 버전으로 옮긴다. 계량 진행 상태/작업 재료 연결은 같은 재료(ingredient_id)끼리 새 버전 줄로 옮겨 준다.
  * 새 버전이 없으면 아무 일도 하지 않는다. 바뀐 행 수를 돌려준다.
+ * 2026-12-14 — 계량·작업이 이미 시작된 행은 그 버전에 잠근다(version-lock.ts). 진행 중 생산의 숫자가 바뀌지 않게.
  */
 export async function followLatestVersions(): Promise<number> {
   const vers = await supabase.from("formula_versions").select("id, formula_id, version_number");
@@ -29,22 +31,30 @@ export async function followLatestVersions(): Promise<number> {
   // 1) 진행 중 세션의 컴포넌트 행
   const sel = await supabase
     .from("work_session_formula_versions")
-    .select("id, formula_version_id, work_sessions!inner(status, orders(status, dietary_build_id))")
+    .select(
+      "id, work_session_id, formula_version_id, work_sessions!inner(status, orders(status, dietary_build_id))",
+    )
     .is("parent_selection_id", null);
   if (sel.error) throw sel.error;
   type Sel = {
     id: string;
+    work_session_id: string;
     formula_version_id: string;
     work_sessions: {
       status: string;
       orders: { status: string; dietary_build_id: string | null } | null;
     } | null;
   };
-  for (const r of (sel.data ?? []) as unknown as Sel[]) {
+  const candidates = ((sel.data ?? []) as unknown as Sel[]).filter((r) => {
     const ws = r.work_sessions;
-    if (!ws) continue;
-    if (ws.orders && ["COMPLETED", "CANCELLED"].includes(ws.orders.status)) continue;
-    if (ws.orders?.dietary_build_id) continue; // 식이 Build가 버전을 지정하므로 건드리지 않는다
+    if (!ws) return false;
+    if (ws.orders && ["COMPLETED", "CANCELLED"].includes(ws.orders.status)) return false;
+    if (ws.orders?.dietary_build_id) return false; // 식이 Build가 버전을 지정하므로 건드리지 않는다
+    return target(r.formula_version_id) !== null;
+  });
+  const locked = candidates.length ? await findLockedSelections(candidates) : new Set<string>();
+  for (const r of candidates) {
+    if (locked.has(r.id)) continue; // 생산 시작됨 → 버전 잠금
     const next = target(r.formula_version_id);
     if (!next) continue;
     const { error } = await supabase
@@ -72,6 +82,60 @@ export async function followLatestVersions(): Promise<number> {
     if (!error) changed += 1;
   }
   return changed;
+}
+
+/**
+ * 바꿀 후보 행 중 생산(계량·작업)이 시작된 행. 조회가 실패하면 안전하게 전부 잠근 것으로 본다
+ * (잘못 옮기는 것보다 한 번 덜 옮기는 편이 낫다 — 다음 실행에서 다시 판단).
+ */
+export async function findLockedSelections(rows: LockSelection[]): Promise<Set<string>> {
+  const ids = rows.map((r) => r.id);
+  const sessionIds = [...new Set(rows.map((r) => r.work_session_id))];
+  const [progress, blocks, tasks] = await Promise.all([
+    supabase
+      .from("work_session_progress")
+      .select("work_session_formula_version_id, status")
+      .in("work_session_formula_version_id", ids)
+      .neq("status", "NOT_STARTED"),
+    supabase
+      .from("work_blocks")
+      .select("work_session_formula_version_id, work_session_task_id")
+      .in("work_session_formula_version_id", ids),
+    supabase
+      .from("work_session_tasks")
+      .select("id, work_session_id, formula_version_id, status, actual_started_at, timers")
+      .in("work_session_id", sessionIds),
+  ]);
+  if (progress.error || blocks.error || tasks.error) return new Set(ids);
+  return lockedSelectionIds({
+    selections: rows,
+    progress: progress.data ?? [],
+    blocks: blocks.data ?? [],
+    tasks: tasks.data ?? [],
+  });
+}
+
+/**
+ * 이 배합 버전을 쓰는 진행 중(완료·취소 아닌) 생산 중에서 이미 계량·작업이 시작돼 잠긴 행 수.
+ * 포뮬라 화면에서 "이 버전을 고치면 진행 중 생산 숫자도 바뀐다"는 안내에 쓴다.
+ */
+export async function countLockedProductionUses(versionId: string): Promise<number> {
+  const sel = await supabase
+    .from("work_session_formula_versions")
+    .select("id, work_session_id, formula_version_id, work_sessions!inner(orders(status))")
+    .eq("formula_version_id", versionId)
+    .is("parent_selection_id", null);
+  if (sel.error) throw sel.error;
+  type Row = LockSelection & { work_sessions: { orders: { status: string } | null } | null };
+  const rows = ((sel.data ?? []) as unknown as Row[]).filter(
+    (r) =>
+      !(
+        r.work_sessions?.orders &&
+        ["COMPLETED", "CANCELLED"].includes(r.work_sessions.orders.status)
+      ),
+  );
+  if (!rows.length) return 0;
+  return (await findLockedSelections(rows)).size;
 }
 
 /** 옛 버전 재료 줄에 걸려 있던 계량 진행/작업 재료 연결을 같은 재료의 새 버전 줄로 옮긴다(실패해도 무시). */

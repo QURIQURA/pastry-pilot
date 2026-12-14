@@ -1,4 +1,5 @@
 import { FormulaVersionResearch } from "@/components/pilot/FormulaVersionResearch";
+import { VersionInProductionNotice } from "@/components/pilot/VersionInProductionNotice";
 import { FormulaNameFields } from "@/components/pilot/FormulaNameFields";
 import { readCanonicalFormulaName } from "@/lib/formula-name";
 import { BlendSourcesPanel } from "@/components/pilot/BlendSourcesPanel";
@@ -1130,6 +1131,8 @@ function FormulaDetailPage() {
       />
 
       {version && <FormulaVersionResearch key={version.id} version={version} versions={versionList} />}
+
+      {versionId && <VersionInProductionNotice versionId={versionId} />}
 
       {/* INGREDIENTS — BASE ×1 vs 저장된 배수 프리셋을 한 표 안에서 박스로 구분해 보여준다 */}
       {reorderError && (
