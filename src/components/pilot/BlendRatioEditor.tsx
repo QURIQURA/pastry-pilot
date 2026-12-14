@@ -125,7 +125,7 @@ export function BlendRatioEditor({
       ))}
       <p className="text-xs text-muted-foreground">
         원재료는 저장 당시 원본 배합으로 다시 계산됩니다. 아래 표를 직접 수정했던 경우 그 수정은
-        기존 버전에 남습니다. 새 버전은 DRAFT로 저장됩니다.
+        기존 버전에 남습니다. 새 버전으로 저장됩니다.
       </p>
       <input
         aria-label="비율 변경 메모"

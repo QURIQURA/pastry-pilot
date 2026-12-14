@@ -24,6 +24,7 @@ import {
   compositionSum,
   functionDisplayParts,
 } from "@/lib/pilot";
+import { isArchivedStatus } from "@/lib/formula";
 import { formatDateTime } from "@/lib/datetime";
 import { costPerGram, fmtCurrency, PURCHASE_UNITS } from "@/lib/cost";
 import { useSetBreadcrumb } from "@/components/layout/breadcrumb-context";
@@ -637,7 +638,7 @@ function IngredientDetailPage() {
                         {row.amount}
                         {row.unit}
                       </span>
-                      <StatusBadge status={fv.status} />
+                      {isArchivedStatus(fv.status) && <StatusBadge status={fv.status} />}
                     </span>
                   </Link>
                 </li>

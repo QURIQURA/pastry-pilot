@@ -70,7 +70,7 @@ export function SessionExperimentButton({ row }: { row: DashboardComponentRow })
   return (
     <div className="space-y-2 border border-border bg-card p-2">
       <p className="label-caps text-[11px] text-muted-foreground">
-        {row.componentName} → R&amp;D 실험 (현재 버전을 복사한 DRAFT로 이 세션이 옮겨져요)
+        {row.componentName} → R&amp;D 실험 (현재 버전을 복사한 실험 버전으로 이 세션이 옮겨져요)
       </p>
       <input
         className={inputClass}

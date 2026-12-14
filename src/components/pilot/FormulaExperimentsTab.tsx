@@ -367,7 +367,7 @@ export function ExperimentCard({
             onClick={() =>
               ask(
                 "PROMOTED",
-                `이 실험을 새 버전으로 적용할까요? ${name}의 생산용 CURRENT가 이 배합으로 바뀌고, 지금 CURRENT는 이전 버전(SUPERSEDED)이 돼요.`,
+                `이 실험을 새 버전으로 적용할까요? ${name}의 생산용 레시피가 이 배합(가장 높은 버전)으로 정해져요.`,
               )
             }
           >
@@ -489,7 +489,7 @@ function NewExperimentModal({
             </p>
           )}
           <p className="font-mono text-xs text-muted-foreground">
-            기준 버전을 복사한 DRAFT가 만들어져요. 생산용 포뮬라에는 영향이 없어요.
+            기준 버전을 복사한 새 버전이 만들어져요. 생산용 포뮬라에는 영향이 없어요.
           </p>
           <div className="flex gap-2">
             <button

@@ -13,7 +13,7 @@ import {
 import { cn } from "@/lib/utils";
 import { FormulaExperimentsTab } from "@/components/pilot/FormulaExperimentsTab";
 import { FormulaArchiveTab } from "@/components/pilot/FormulaArchiveTab";
-import { FORMULA_STATUSES, versionLabel } from "@/lib/formula";
+import { ARCHIVE_STATUSES, isArchivedStatus, versionLabel } from "@/lib/formula";
 import { confirmBaseFormula } from "@/lib/technique-actions";
 import { formatDateTime } from "@/lib/datetime";
 import { EmptyState } from "@/components/EmptyState";
@@ -44,7 +44,7 @@ export const Route = createFileRoute("/_authenticated/formulas/")({
   component: FormulasPage,
 });
 
-/** 해당 formula에서 대표로 보여줄 버전 (CURRENT > 최신) */
+/** 해당 formula에서 대표로 보여줄 버전 — 버전 번호가 가장 높은 것(상태 무관) */
 export function headlineVersion(row: FormulaListRow, hiddenVersionIds?: Set<string>) {
   const versions = [...(row.formula_versions ?? [])]
     .filter((v) => !hiddenVersionIds?.has(v.id))
@@ -60,7 +60,6 @@ function FormulasPage() {
 
   const [search, setSearch] = useState("");
   const [componentFilter, setComponentFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
   const [creating, setCreating] = useState(false);
   // 2026-11-06: 생산용 / R&D 실험 / 보관 탭 — 선택한 탭은 기억한다.
   type FormulaTab = "PRODUCTION" | "RND" | "ARCHIVE";
@@ -97,13 +96,9 @@ function FormulasPage() {
     if (componentFilter && row.component_id !== componentFilter) return false;
     // 생산용: 보관/이전 버전뿐인 포뮬라는 보관 탭으로 간다
     const live = (row.formula_versions ?? []).filter(
-      (v) => !["ARCHIVED", "SUPERSEDED"].includes(v.status) && !hiddenVersionIds.has(v.id),
+      (v) => !(ARCHIVE_STATUSES as readonly string[]).includes(v.status) && !hiddenVersionIds.has(v.id),
     );
     if (live.length === 0 && (row.formula_versions ?? []).length > 0) return false;
-    if (statusFilter) {
-      const head = headlineVersion(row, hiddenVersionIds);
-      if ((head?.status ?? "DRAFT") !== statusFilter) return false;
-    }
     return true;
   });
 
@@ -146,7 +141,6 @@ function FormulasPage() {
         user_id,
         formula_id: data.id,
         version_number: 1,
-        status: "DRAFT",
       });
       if (versionError) throw versionError;
       return data.id;
@@ -223,20 +217,6 @@ function FormulasPage() {
               ))}
             </select>
           </Field>
-          <Field label="STATUS">
-            <select
-              className={selectClass}
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-            >
-              <option value="">ALL STATUSES</option>
-              {FORMULA_STATUSES.map((status) => (
-                <option key={status} value={status}>
-                  {status}
-                </option>
-              ))}
-            </select>
-          </Field>
         </div>
       )}
 
@@ -278,7 +258,7 @@ function FormulasPage() {
                         {head ? versionLabel(head.version_number) : "—"}
                       </span>
                       <span className="col-span-2">
-                        <StatusBadge status={head?.status ?? "DRAFT"} />
+                        {isArchivedStatus(head?.status) && <StatusBadge status={head!.status} />}
                       </span>
                       <span className="col-span-2 font-mono text-xs text-muted-foreground">
                         {formatDateTime(row.updated_at)}
@@ -397,7 +377,7 @@ function NewFormulaModal({
             <span className="label-caps text-xs">이 배합을 기준(Base Formula)으로 지정</span>
           </label>
           <p className="font-mono text-xs uppercase text-muted-foreground">
-            V1 DRAFT WILL BE CREATED
+            V1 WILL BE CREATED
           </p>
           <div className="flex gap-2">
             <button
