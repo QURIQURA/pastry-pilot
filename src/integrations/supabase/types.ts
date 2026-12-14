@@ -620,6 +620,7 @@ export type Database = {
       daily_tasks: {
         Row: {
           created_at: string
+          completed_at: string | null
           end_time: string
           id: string
           name: string
@@ -637,6 +638,7 @@ export type Database = {
         }
         Insert: {
           created_at?: string
+          completed_at?: string | null
           end_time: string
           id?: string
           name: string
@@ -654,6 +656,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          completed_at?: string | null
           end_time?: string
           id?: string
           name?: string

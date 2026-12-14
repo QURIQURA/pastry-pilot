@@ -922,8 +922,8 @@ export function ProductionDashboard() {
     await queryClient.invalidateQueries({ queryKey: ["daily_tasks"] });
     await queryClient.invalidateQueries({ queryKey: ["daily_task_templates"] });
   };
-  const syncDaily = async (id: string) => {
-    const err = await syncDailyTaskToPlanner(id);
+  const syncDaily = async (id: string, uncheck = false) => {
+    const err = await syncDailyTaskToPlanner(id, uncheck);
     setWarning(err ? `플래너 동기화에 실패했어요: ${err}` : null);
   };
 
@@ -993,6 +993,8 @@ export function ProductionDashboard() {
       orderId?: string | null;
       workStage?: number;
       prerequisiteFor?: string[];
+      /** 완료 체크(#107). Planner로도 보낸다. */
+      completed?: boolean;
     }) => {
       const { error } = await supabase
         .from("daily_tasks")
@@ -1005,11 +1007,17 @@ export function ProductionDashboard() {
           order_id: v.orderId !== undefined ? v.orderId : v.task.order_id,
           work_stage: v.workStage ?? v.task.work_stage,
           prerequisite_for: v.prerequisiteFor ?? v.task.prerequisite_for,
+          completed_at:
+            v.completed === undefined
+              ? v.task.completed_at
+              : v.completed
+                ? (v.task.completed_at ?? new Date().toISOString())
+                : null,
           updated_at: new Date().toISOString(),
         })
         .eq("id", v.task.id);
       if (error) throw error;
-      await syncDaily(v.task.id);
+      await syncDaily(v.task.id, v.completed === false);
     },
     onSuccess: refreshDaily,
   });
@@ -1399,7 +1407,10 @@ export function ProductionDashboard() {
                             <span className="label-caps mr-1 text-[9px] text-muted-foreground">
                               {(task.prerequisite_for ?? []).length ? "선행" : "DAILY"}
                             </span>
-                            {task.name}
+                            <span className={cn(task.completed_at && "line-through opacity-60")}>
+                              {task.completed_at ? "✓ " : ""}
+                              {task.name}
+                            </span>
                           </span>
                         ),
                       })),
@@ -1727,6 +1738,7 @@ export function ProductionDashboard() {
                         onTime={(startMin, endMin) =>
                           updateDaily.mutate({ task, startMin, endMin })
                         }
+                        onComplete={(completed) => updateDaily.mutate({ task, completed })}
                         onDelete={() => {
                           if (confirm(`${task.name} 데일리 작업을 삭제할까요?`))
                             deleteDaily.mutate(task);
@@ -1931,6 +1943,7 @@ function DailyRecordRow({
   busy,
   onPlace,
   onTime,
+  onComplete,
   onDelete,
 }: {
   task: DailyTask;
@@ -1946,6 +1959,8 @@ function DailyRecordRow({
   busy: boolean;
   onPlace: (value: string) => void;
   onTime: (startMin: number, endMin: number) => void;
+  /** 완료 체크 — Planner TASK와 양방향(#107) */
+  onComplete: (completed: boolean) => void;
   onDelete: () => void;
 }) {
   const start = toMin(task.start_time);
@@ -1967,10 +1982,17 @@ function DailyRecordRow({
       style={{ borderLeft: `3px solid ${DAILY_COLOR.accent}` }}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="min-w-0 font-medium [overflow-wrap:anywhere]">
-          <span className="label-caps mr-1 text-[9px] text-muted-foreground">DAILY</span>
-          {task.name}
-        </span>
+        <label className="flex min-w-0 items-center gap-1.5 font-medium [overflow-wrap:anywhere]">
+          <input
+            type="checkbox"
+            aria-label={`${task.name} 완료`}
+            checked={Boolean(task.completed_at)}
+            disabled={busy}
+            onChange={(e) => onComplete(e.target.checked)}
+          />
+          <span className="label-caps text-[9px] text-muted-foreground">DAILY</span>
+          <span className={cn(task.completed_at && "line-through opacity-60")}>{task.name}</span>
+        </label>
         <button
           type="button"
           aria-label={`${task.name} 삭제`}

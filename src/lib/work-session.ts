@@ -452,10 +452,16 @@ export async function syncWorkSessionToPlanner(
  * 2026-10-22 DAILY TASK — daily_tasks 한 줄을 그 날짜의 Daily Project 하위 플래너 TASK로 동기화(생성/수정/날짜 이동).
  * 실패 사유 문자열 또는 null.
  */
-export async function syncDailyTaskToPlanner(dailyTaskId: string): Promise<string | null> {
+export async function syncDailyTaskToPlanner(
+  dailyTaskId: string,
+  /** PILOT에서 완료를 해제했을 때만 true — Planner 체크도 해제한다(#107). */
+  uncheck = false,
+): Promise<string | null> {
   try {
     const { data, error } = await supabase.functions.invoke("sync-work-session-to-planner", {
-      body: { daily_task_id: dailyTaskId },
+      body: uncheck
+        ? { daily_task_id: dailyTaskId, daily_completed: false }
+        : { daily_task_id: dailyTaskId },
     });
     if (error) return error.message;
     if (data && typeof data === "object" && "error" in data && data.error) {

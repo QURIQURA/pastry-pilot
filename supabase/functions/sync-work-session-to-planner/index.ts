@@ -34,6 +34,13 @@
 // KORA Business 프로젝트에서 실행되며, 별도 프로젝트인 WANN OS는 WANN_OS_SERVICE_ROLE_KEY 시크릿으로
 // 접근한다. WANN OS 쪽 고정 user_id/category_id/subtag_id를 하드코딩해서 쓴다(1인 사용자 앱).
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import {
+  CLOSED_ORDER_STATUSES,
+  dailyCompletionSync,
+  planBlockCompletions,
+  planDailyCompletions,
+  type BlockCandidate,
+} from "./planner-pull.ts";
 
 const WANN_OS_URL = "https://txrxzsrjqwhvjosutotp.supabase.co";
 const WANN_USER_ID = "1f1dd73b-cfa9-47d3-855b-f1d58283885f";
@@ -510,6 +517,165 @@ Deno.serve(async (req: Request) => {
       return changed?.length ?? 0;
     };
 
+    /** Planner에서 체크된 TASK id → completed_at (pastry-pilot#107). */
+    const plannerDoneMap = async (ids: string[]) => {
+      const done = new Map<string, string | null>();
+      const unique = [...new Set(ids)];
+      for (let i = 0; i < unique.length; i += 150) {
+        const { data, error } = await wann
+          .from("planner_tasks")
+          .select("id, completed_at")
+          .eq("user_id", WANN_USER_ID)
+          .eq("completed", true)
+          .in("id", unique.slice(i, i + 150));
+        if (error) throw error;
+        for (const row of data ?? [])
+          done.set(row.id as string, (row.completed_at as string) ?? null);
+      }
+      return done;
+    };
+
+    /**
+     * Planner 완료 → PILOT (pastry-pilot#107). 생산 블록 작업은 DONE, 데일리 태스크는 completed_at.
+     * 규칙은 planner-pull.ts. PILOT 쪽은 되돌리지 않고, 닫힌 오더의 작업은 건너뛴다.
+     */
+    const pullProductionCompletions = async () => {
+      const { data: closedOrders, error: closedError } = await kora
+        .from("orders")
+        .select("id, order_kind, popup_plan")
+        .eq("user_id", KORA_OWNER_ID)
+        .in("status", CLOSED_ORDER_STATUSES);
+      if (closedError) throw closedError;
+      const closedOrderIds = new Set((closedOrders ?? []).map((o) => o.id as string));
+      const closedPopupSessions = new Set<string>();
+      for (const o of closedOrders ?? []) {
+        const items = (o.popup_plan as { items?: { work_session_id?: string | null }[] } | null)
+          ?.items;
+        for (const item of items ?? []) {
+          if (item?.work_session_id) closedPopupSessions.add(item.work_session_id);
+        }
+      }
+
+      const { data: blockRows, error: blockError } = await kora
+        .from("work_blocks")
+        .select(
+          "planner_task_id, work_session_task_id, block_date, start_time, end_time, " +
+            "work_session_tasks(id, status, actual_started_at, completed_at, work_session_id)",
+        )
+        .eq("user_id", KORA_OWNER_ID)
+        .not("planner_task_id", "is", null)
+        .not("work_session_task_id", "is", null);
+      if (blockError) throw blockError;
+      type BlockRow = {
+        planner_task_id: string;
+        work_session_task_id: string;
+        block_date: string;
+        start_time: string | null;
+        end_time: string | null;
+        work_session_tasks: {
+          status: string | null;
+          actual_started_at: string | null;
+          completed_at: string | null;
+          work_session_id: string | null;
+        } | null;
+      };
+      const openBlocks = ((blockRows ?? []) as unknown as BlockRow[]).filter(
+        (b) => b.work_session_tasks && b.work_session_tasks.status !== "DONE",
+      );
+
+      const { data: dailyRows, error: dailyError } = await kora
+        .from("daily_tasks")
+        .select("id, planner_task_id, completed_at, order_id")
+        .eq("user_id", KORA_OWNER_ID)
+        .not("planner_task_id", "is", null)
+        .is("completed_at", null);
+      if (dailyError) throw dailyError;
+
+      if (!openBlocks.length && !(dailyRows ?? []).length) return { blocks: 0, daily: 0 };
+
+      const sessionIds = [
+        ...new Set(
+          openBlocks
+            .map((b) => b.work_session_tasks?.work_session_id)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      ];
+      const sessionOrder = new Map<string, string | null>();
+      if (sessionIds.length) {
+        const { data: sessions, error: sessionError } = await kora
+          .from("work_sessions")
+          .select("id, order_id")
+          .in("id", sessionIds);
+        if (sessionError) throw sessionError;
+        for (const s of sessions ?? [])
+          sessionOrder.set(s.id as string, s.order_id as string | null);
+      }
+      const sessionClosed = (sessionId: string | null | undefined) => {
+        if (!sessionId) return false;
+        const orderId = sessionOrder.get(sessionId);
+        return (
+          (orderId ? closedOrderIds.has(orderId) : false) || closedPopupSessions.has(sessionId)
+        );
+      };
+
+      const done = await plannerDoneMap([
+        ...openBlocks.map((b) => b.planner_task_id),
+        ...(dailyRows ?? []).map((d) => d.planner_task_id as string),
+      ]);
+      if (!done.size) return { blocks: 0, daily: 0 };
+
+      const candidates: BlockCandidate[] = openBlocks.map((b) => ({
+        planner_task_id: b.planner_task_id,
+        work_session_task_id: b.work_session_task_id,
+        block_date: b.block_date,
+        start_time: b.start_time,
+        end_time: b.end_time,
+        status: b.work_session_tasks?.status ?? null,
+        actual_started_at: b.work_session_tasks?.actual_started_at ?? null,
+        completed_at: b.work_session_tasks?.completed_at ?? null,
+        closed: sessionClosed(b.work_session_tasks?.work_session_id),
+      }));
+      let blocksChanged = 0;
+      for (const c of planBlockCompletions(candidates, done)) {
+        const { data: changed, error } = await kora
+          .from("work_session_tasks")
+          .update({
+            status: "DONE",
+            actual_started_at: c.actual_started_at,
+            completed_at: c.completed_at,
+          })
+          .eq("id", c.work_session_task_id)
+          .eq("user_id", KORA_OWNER_ID)
+          .neq("status", "DONE")
+          .select("id");
+        if (error) throw error;
+        blocksChanged += changed?.length ?? 0;
+      }
+
+      let dailyChanged = 0;
+      const dailyPlan = planDailyCompletions(
+        (dailyRows ?? []).map((d) => ({
+          id: d.id as string,
+          planner_task_id: d.planner_task_id as string,
+          completed_at: d.completed_at as string | null,
+          closed: d.order_id ? closedOrderIds.has(d.order_id as string) : false,
+        })),
+        done,
+      );
+      for (const d of dailyPlan) {
+        const { data: changed, error } = await kora
+          .from("daily_tasks")
+          .update({ completed_at: d.completed_at })
+          .eq("id", d.id)
+          .eq("user_id", KORA_OWNER_ID)
+          .is("completed_at", null)
+          .select("id");
+        if (error) throw error;
+        dailyChanged += changed?.length ?? 0;
+      }
+      return { blocks: blocksChanged, daily: dailyChanged };
+    };
+
     // Re-read PILOT state so a delayed request cannot reopen a completed project.
     if (completeOrderId) {
       const { data: order, error } = await kora
@@ -578,7 +744,14 @@ Deno.serve(async (req: Request) => {
         completedOrders++;
         closedTasks += await closeOrderProject(completedOrder);
       }
-      return json({ ok: true, completed_orders: completedOrders, closed_tasks: closedTasks });
+      const production = await pullProductionCompletions();
+      return json({
+        ok: true,
+        completed_orders: completedOrders,
+        closed_tasks: closedTasks,
+        completed_blocks: production.blocks,
+        completed_daily_tasks: production.daily,
+      });
     }
 
     const deleteWannTasks = async (ids: string[]) => {
@@ -681,7 +854,9 @@ Deno.serve(async (req: Request) => {
     if (dailyTaskId) {
       const { data: dt, error: dtError } = await kora
         .from("daily_tasks")
-        .select("id, task_date, start_time, end_time, name, note, planner_task_id, order_id")
+        .select(
+          "id, task_date, start_time, end_time, name, note, planner_task_id, order_id, completed_at",
+        )
         .eq("id", dailyTaskId)
         .single();
       if (dtError) throw dtError;
@@ -696,6 +871,26 @@ Deno.serve(async (req: Request) => {
         if (linkedError) throw linkedError;
         linkedProjectId = linkedOrder?.wann_project_id ?? null;
       }
+      // 완료 체크 양방향 (pastry-pilot#107): PILOT 완료 → Planner 체크, PILOT에서 해제할 때만 Planner 해제,
+      // 그 외 재동기화에서 Planner가 이미 체크돼 있으면 PILOT으로 가져온다.
+      let plannerState: { completed: boolean; completed_at: string | null } | null = null;
+      if (dt.planner_task_id) {
+        const { data: current, error: currentError } = await wann
+          .from("planner_tasks")
+          .select("completed, completed_at")
+          .eq("id", dt.planner_task_id)
+          .eq("user_id", WANN_USER_ID)
+          .maybeSingle();
+        if (currentError) throw currentError;
+        plannerState = current
+          ? { completed: Boolean(current.completed), completed_at: current.completed_at ?? null }
+          : null;
+      }
+      const completion = dailyCompletionSync(
+        dt.completed_at ?? null,
+        body.daily_completed === false,
+        plannerState,
+      );
       const taskId = await upsertTask(dt.planner_task_id, {
         ...common,
         multiple_task_id: linkedProjectId ?? (await dailyProjectFor(dt.task_date)),
@@ -704,7 +899,16 @@ Deno.serve(async (req: Request) => {
         due_date: dt.task_date,
         due_time: dt.start_time,
         end_time: dt.end_time,
+        ...(completion.plannerPatch ?? {}),
       });
+      if (completion.pullFromPlanner) {
+        const { error: pullError } = await kora
+          .from("daily_tasks")
+          .update({ completed_at: completion.pullFromPlanner })
+          .eq("id", dt.id)
+          .is("completed_at", null);
+        if (pullError) throw pullError;
+      }
       if (taskId !== dt.planner_task_id) {
         const { error: linkError } = await kora
           .from("daily_tasks")
