@@ -159,3 +159,30 @@ create table if not exists public.formula_experiments (
   decided_at timestamptz
 );
 alter table public.work_session_formula_versions add column if not exists sort_order integer not null default 0;
+-- wann-planner#1 follow-up: pg_net, Vault and the order columns the Planner sync reads (all live
+-- before automation). net.http_post here only records the call; nothing leaves the test database.
+create schema if not exists net;
+create table if not exists net._http_response(
+  id bigint primary key, status_code integer, timed_out boolean, error_msg text, content text,
+  created timestamptz not null default now());
+create table if not exists net.stub_calls(
+  id bigserial primary key, url text, body jsonb, timeout_milliseconds integer);
+create or replace function net.http_post(url text, body jsonb default '{}'::jsonb, params jsonb default '{}'::jsonb,
+  headers jsonb default '{}'::jsonb, timeout_milliseconds integer default 5000) returns bigint
+  language sql as $$ insert into net.stub_calls(url,body,timeout_milliseconds) values(url,body,timeout_milliseconds) returning id $$;
+create schema if not exists vault;
+create table if not exists vault.decrypted_secrets(name text primary key, decrypted_secret text);
+alter table public.orders add column if not exists product_id uuid;
+alter table public.orders add column if not exists customer_id uuid;
+alter table public.orders add column if not exists recipient text;
+alter table public.orders add column if not exists product_line text;
+alter table public.orders add column if not exists product_size_id uuid;
+alter table public.orders add column if not exists design_notes text;
+alter table public.orders add column if not exists fulfilment_method text not null default 'DELIVERY';
+alter table public.orders add column if not exists wann_project_id uuid;
+alter table public.orders add column if not exists wann_delivery_task_id uuid;
+alter table public.orders add column if not exists wann_order_link_task_id uuid;
+create table if not exists public.products(id uuid primary key, name text);
+create table if not exists public.customers(id uuid primary key, name text);
+create table if not exists public.product_sizes(id uuid primary key, shape text, diameter_mm numeric,
+  width_mm numeric, length_mm numeric, height_mm numeric);
