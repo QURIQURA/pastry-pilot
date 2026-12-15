@@ -7,7 +7,6 @@ import type { TablesUpdate } from "@/integrations/supabase/types";
 import {
   componentQuery,
   componentUsageQuery,
-  currentUserId,
   techniqueCategoriesQuery,
 } from "@/lib/queries";
 import { techniquePath } from "@/lib/technique";

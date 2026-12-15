@@ -60,7 +60,6 @@ export function ProductionOrderSizeEditor({
   }, [order.updated_at]);
   const standards = useQuery(cakeSizesQuery());
   const selections = useQuery(workSessionFormulaVersionsQuery(sessionId));
-  const selected = (standards.data ?? []).find((c) => c.id === draft.standard);
   /** 주문(+진행 중 세션)에 제품/사이즈를 저장한다. 저장하는 값은 next — 제품만 바꿀 때는 마지막 저장값 + 제품. */
   const persist = async (next: typeof draft) => {
     {

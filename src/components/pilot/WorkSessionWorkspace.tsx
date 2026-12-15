@@ -46,14 +46,11 @@ import {
   workSessionTaskPredecessorsQuery,
   workSessionTasksQuery,
   type CoreSlot,
-  type DashboardComponentRow,
   type VersionIngredientRow,
   type WorkSessionFormulaVersionRow,
 } from "@/lib/queries";
 import {
-  applySavedQuantities,
   groupProductionSelections,
-  rescaleProductionSelections,
   roundIngredientGrams,
   equalMouldSplit,
   matchesMouldSplit,
@@ -65,12 +62,10 @@ import { mouldAbbr, mouldQty, mouldMultiplierForRecipe } from "@/lib/component-s
 import { AdjustInput, ScaleAllPanel } from "@/components/pilot/RecipeScaleControls";
 import { round2, type ScaleMode } from "@/lib/recipe-scale";
 import { ExperimentCard } from "@/components/pilot/FormulaExperimentsTab";
-import { fmtNumber, toGrams, versionLabel, UNITS, type Mould } from "@/lib/formula";
-import { formatProductSizeLabel } from "@/lib/product-size";
+import { fmtNumber, toGrams, versionLabel, UNITS } from "@/lib/formula";
 import { IngredientPicker } from "@/components/pilot/IngredientPicker";
 import { formatDateTime } from "@/lib/datetime";
 import {
-  buildMultiplierSnapshot,
   buildWeighingGroups,
   PROGRESS_STATUS_ICON,
   PROGRESS_STATUS_LABEL,
@@ -4337,10 +4332,6 @@ export function DayWorkView({
           });
           const anchorAction = getBatchAction(anchor.id);
           const selected = candidates.filter((member) => batchDraft.includes(member.id));
-          const batchTotal = [anchor, ...selected].reduce(
-            (sum, member) => sum + (batchMoulds.get(member.id)?.grams ?? 0),
-            0,
-          );
           return (
             <Dialog
               open

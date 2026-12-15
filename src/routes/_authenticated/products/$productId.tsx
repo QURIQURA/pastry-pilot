@@ -30,7 +30,6 @@ import {
 import {
   productUsageCost,
   type VersionCostInfo,
-  costPerGram,
   fmtCurrency,
   overheadPerUnit,
   sumCostItemAssignments,

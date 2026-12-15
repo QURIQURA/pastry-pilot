@@ -37,7 +37,6 @@ import {
   formulaVersionBatchesQuery,
   formulaVersionsQuery,
   mouldsQuery,
-  baseWeightsQuery,
   versionIngredientsQuery,
   componentsQuery,
   techniqueCategoriesQuery,
@@ -64,7 +63,6 @@ import {
   gelatinConvert,
   mouldBatchMultiplier,
   parseBasisOverrides,
-  rowScaledGrams,
   scaledAmount,
   type BasisInfo,
   type BasisKey,
@@ -175,7 +173,6 @@ function FormulaDetailPage() {
   const formula = useQuery(formulaQuery(formulaId));
   const versions = useQuery(formulaVersionsQuery(formulaId));
   const moulds = useQuery(mouldsQuery());
-  const baseWeights = useQuery(baseWeightsQuery());
   const components = useQuery(componentsQuery());
   const techniqueCategories = useQuery(techniqueCategoriesQuery());
   const methods = useQuery(methodsQuery());
@@ -187,7 +184,7 @@ function FormulaDetailPage() {
   const versionId = version?.id ?? null;
   const selectVersion = (id: string) =>
     navigate({ to: "/formulas/$formulaId", params: { formulaId }, search: { version: id } });
-  const [batch, setBatch] = useState("1");
+  const [batch] = useState("1");
   const [basisId, setBasisId] = useState(""); // baker's % 기준 재료
   // 합성 컴포넌트: 재료를 원본별로 분리해서(기본) 볼지, 합산 표(편집용)로 볼지
   const [blendView, setBlendView] = useState<"split" | "merged">("split");
@@ -424,31 +421,6 @@ function FormulaDetailPage() {
       return { ...d, rows: nextRows };
     });
   };
-
-  const patchBatchDraft = (batchId: string, patch: Partial<BatchDraft>) => {
-    setDraft((d) => {
-      if (!d) return d;
-      const current = d.batches[batchId] ?? {
-        label: "",
-        multiplier: "1",
-        mouldId: "",
-        mouldCount: "1",
-      };
-      return { ...d, batches: { ...d.batches, [batchId]: { ...current, ...patch } } };
-    });
-  };
-
-  const updateFormula = useMutation({
-    mutationFn: async (patch: {
-      name?: string;
-      component_id?: string | null;
-      notes?: string | null;
-    }) => {
-      const { error } = await supabase.from("formulas").update(patch).eq("id", formulaId);
-      if (error) throw error;
-    },
-    onSuccess: invalidate,
-  });
 
   // 2026-10-15 사용자 요청: "가루는 가루끼리 액체는 액체끼리" — 재료를 추가/삭제할 때마다
   // INGREDIENT GROUP 순서 기준으로 자동 재정렬해서, 매번 손으로 끌어서 옮기지 않아도 WORK
@@ -881,7 +853,6 @@ function FormulaDetailPage() {
     const grams = toGrams(Number(row.amount), row.unit);
     return sum + (grams ?? 0);
   }, 0);
-  const totalScaled = rows.reduce((sum, row) => sum + rowScaledGrams(row, batchValue).scaled, 0);
 
   // 배수 ≥ 2 + process_note 보유 재료 → 공정 주의
   const processCautions = batchValue >= 2 ? rows.filter((r) => r.ingredients?.process_note) : [];
@@ -891,8 +862,6 @@ function FormulaDetailPage() {
   const basisGrams = basisRow ? (toGrams(Number(basisRow.amount), basisRow.unit) ?? 0) : 0;
   const denominator = basisRow ? basisGrams : totalGrams;
 
-  const mould = (moulds.data ?? []).find((m) => m.id === version?.default_mould_id);
-  const baseWeight = (baseWeights.data ?? []).find((b) => b.id === version?.default_base_weight_id);
   const effectiveComponentId = editing
     ? (draft?.componentId ?? "")
     : (formula.data.component_id ?? "");

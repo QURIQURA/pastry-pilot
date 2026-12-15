@@ -14,7 +14,7 @@
  * 기준으로 무엇이 돌아가고 있는지 한눈에 보여주는 것이 목적이다.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import {
   currentUserId,
@@ -32,14 +32,12 @@ import {
   minutesBetween,
   minutesFromDayStart,
   nowLineOffset,
-  parseChecklistLines,
   taskBlockPosition,
   taskTypeColorClass,
   taskTypeColorKey,
   taskTypeLineColorClass,
   TASK_PHASE_ICON,
   TASK_PHASE_LABEL,
-  TASK_TYPE_COLOR_CLASSES,
   TASK_TYPE_SUGGESTIONS,
   type ChecklistItem,
   type TaskPhase,
@@ -54,8 +52,6 @@ const LABEL_WIDTH = 64;
 const COL_WIDTH = 260;
 /** 시작/종료 시각 라벨 한 줄 높이(px) — 실제 소요 시간이 아무리 짧아도 이 두 줄은 항상 보여야 한다 */
 const MARKER_ROW_HEIGHT = 24;
-/** TASK당 최소 세로 공간 — 연결선(rail)이 시작~종료 라벨 두 줄과 겹치지 않는 최소값(2026-09-24) */
-const MIN_BLOCK_DISPLAY_HEIGHT = MARKER_ROW_HEIGHT * 2 + 10;
 /** 겹치는 TASK끼리 서로 다른 레인에 그리는 연결선(rail) 너비 — wann-planner TIMELINE 참고(2026-09-24) */
 const RAIL_W = 6;
 

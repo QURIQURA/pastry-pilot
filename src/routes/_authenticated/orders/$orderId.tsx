@@ -16,7 +16,6 @@ import { supabase } from "@/integrations/supabase/client";
 import {
   orderQuery,
   productComponentsQuery,
-  productSizesQuery,
   dietaryTagsQuery,
   dietaryBuildsQuery,
   formulaVersionDietaryTagLinksQuery,
@@ -26,7 +25,6 @@ import {
   workSessionByOrderQuery,
   workSessionFormulaVersionsQuery,
   formulasQuery,
-  mouldsQuery,
   cakeSizesQuery,
   techniqueCategoriesQuery,
   currentUserId,
@@ -38,7 +36,6 @@ import {
   ORDER_PAYMENT_STATUSES,
   resolvedOrderProductLines,
   CORE_SLOT_LABELS,
-  type CoreSlot,
   orderStatusLabel,
   orderStatusColor,
   type OrderListRow,
@@ -55,12 +52,9 @@ import { useAutosave } from "@/hooks/use-autosave";
 import { AutosaveStatus } from "@/components/pilot/AutosaveStatus";
 import { resolveSlotGroup } from "@/lib/technique";
 import { ensureWorkSessionForOrder } from "@/lib/work-session";
-import { mouldOptionLabel } from "@/components/pilot/MouldSelect";
 import { formatProductSizeLabel } from "@/lib/product-size";
-import { pickEffectiveFormulaVersion } from "@/lib/formula";
 import { formatDateTime, generateTitle } from "@/lib/datetime";
 import { CustomerSelect } from "@/components/pilot/CustomerSelect";
-import { ProductSelect } from "@/components/pilot/ProductSelect";
 import { OrderMoodboardSection } from "@/components/pilot/OrderMoodboardSection";
 import { OrderResultPhotosSection } from "@/components/pilot/OrderResultPhotosSection";
 import {
@@ -72,7 +66,6 @@ import {
   SectionCard,
   buttonClass,
   inputClass,
-  primaryButtonClass,
   selectClass,
 } from "@/components/pilot/ui";
 
@@ -202,13 +195,6 @@ function OrderDetailPage() {
   // 2026-10-12 사용자 요청: SHEET/CREAM/FILLING 각 칸에는 TECHNIQUE CATEGORIES에서 그 슬롯으로
   // 분류된(또는 상속된) COMPONENT의 FORMULA만 뜨도록 — 이름으로 추측하지 않고 명시적 분류 기준으로.
   const techniqueCategories = useQuery(techniqueCategoriesQuery());
-  const formulasForSlot = (slot: CoreSlot, currentValue: string) =>
-    (formulas.data ?? []).filter((f) => {
-      // 기존에 이미 선택돼 있던 FORMULA는 분류가 바뀌거나 없어도 계속 보여준다(과거 데이터 유실 방지).
-      if (f.id === currentValue) return true;
-      const catId = f.components?.technique_category_id ?? null;
-      return resolveSlotGroup(techniqueCategories.data ?? [], catId) === slot;
-    });
 
   // 2026-10-15 사용자 요청: "무드보드 아래에 결과물사진 업로드할수있게... 근데 복잡해지니까
   // 탭으로 이미지용 공간 구분하자" — 무드보드 + 결과물 사진(VISUALS)과 기존 입력 폼들
@@ -253,12 +239,10 @@ function OrderDetailPage() {
   // 그 PRODUCT에 등록된 product_sizes 중 "최종 사이즈"를 FK로 골라둘 수 있게 한다 — Work
   // Session을 이 ORDER에서 만들 때 그대로 넘겨서 PRODUCT SIZE 기준 자동 배수 계산에 쓰인다.
   const [productSizeId, setProductSizeId] = useState("");
-  const productSizes = useQuery({ ...productSizesQuery(productId), enabled: Boolean(productId) });
   // 2026-10-20 사용자 요청: "최종 케익 사이즈"(위 product_size_id — PRODUCT에 연결, 단가계산용)와는
   // 별개로 "시트 사이즈"를 따로 관리한다 — PRODUCT SIZE 데이터가 없는 제품/커스텀 사이즈 주문이라도
   // 이 몰드만 골라두면 WORK SESSION 생성 시 그 몰드 기준으로 자동 배수 계산이 가능해진다.
   const [sheetMouldId, setSheetMouldId] = useState("");
-  const moulds = useQuery(mouldsQuery());
   // 2026-10-06 사용자 요청: Order의 메모는 성격이 다른 세 가지로 분리 관리한다 — 섞어서 쓰지 않음.
   // - Flavoring Note: Sheet/Cream/Filling 등 전체 맛 밸런스(내부용, 새 flavoring_note 컬럼)
   // - Design Note: 디자인/구조/조립(기존에 있었지만 UI에 없던 design_notes 컬럼 재사용)
@@ -509,10 +493,6 @@ function OrderDetailPage() {
       const previous = order.data;
       if (!previous) throw new Error("ORDER NOT FOUND");
       const userId = await currentUserId();
-      const changedSize =
-        productId !== (previous?.product_id ?? "") ||
-        productSizeId !== (previous?.product_size_id ?? "") ||
-        cakeSizeId !== (previous?.cake_size_id ?? "");
       const { error } = await supabase
         .from("orders")
         .update({
