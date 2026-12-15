@@ -196,14 +196,16 @@ export const componentCostsQuery = (componentIds: string[]) =>
       const { data, error } = await supabase
         .from("formulas")
         .select(
-          "component_id, formula_versions!inner(status, version_number, formula_version_ingredients(amount, unit, ingredients(purchase_price, purchase_qty, purchase_unit)))",
+          "component_id, formula_versions!inner(id, status, version_number, formula_version_ingredients(amount, unit, ingredients(purchase_price, purchase_qty, purchase_unit)))",
         )
         .in("component_id", ids);
       if (error) throw error;
+      const experimentOnly = await fetchExperimentOnlyVersionIds();
       const map: Record<string, ComponentCostInfo> = {};
       for (const formula of (data ?? []) as unknown as {
         component_id: string | null;
         formula_versions: {
+          id: string;
           status: string;
           version_number: number;
           formula_version_ingredients: {
@@ -218,8 +220,8 @@ export const componentCostsQuery = (componentIds: string[]) =>
         }[];
       }[]) {
         if (!formula.component_id) continue;
-        // 버전 번호가 가장 높은 것(상태 무관, 2026-11-13 사용자 확정)
-        const version = pickEffectiveFormulaVersion(formula.formula_versions);
+        // 버전 번호가 가장 높은 것(상태 무관, 2026-11-13 사용자 확정) — 결정 전 R&D 실험 버전 제외(#112)
+        const version = pickEffectiveFormulaVersion(formula.formula_versions, experimentOnly);
         if (!version) continue;
         const result = computeLineCosts(version.formula_version_ingredients ?? []);
         map[formula.component_id] = {
@@ -541,6 +543,7 @@ export const componentTechniqueCategoryUsageQuery = () =>
 /* ── PHASE 3 — MOULDS / FORMULAS ─────────────────────────────── */
 
 import { pickEffectiveFormulaVersion } from "@/lib/formula";
+import { fetchExperimentOnlyVersionIds } from "@/lib/experiment-versions";
 import type { Formula, FormulaVersion, FormulaVersionBatch, Mould } from "@/lib/formula";
 
 export const mouldsQuery = () =>
@@ -2256,6 +2259,7 @@ export const formulaCostCompareQuery = (formulaIds: string[]) =>
         }[];
       }[];
 
+      const experimentOnly = await fetchExperimentOnlyVersionIds();
       return rows.map((formula) => {
         const base = {
           formulaId: formula.id,
@@ -2263,7 +2267,7 @@ export const formulaCostCompareQuery = (formulaIds: string[]) =>
           categoryId: formula.technique_category_id,
           categoryName: formula.technique_categories?.name ?? null,
         };
-        const version = pickEffectiveFormulaVersion(formula.formula_versions ?? []);
+        const version = pickEffectiveFormulaVersion(formula.formula_versions ?? [], experimentOnly);
         if (!version) {
           return {
             ...base,

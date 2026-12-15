@@ -44,7 +44,7 @@ export const Route = createFileRoute("/_authenticated/formulas/")({
   component: FormulasPage,
 });
 
-/** 해당 formula에서 대표로 보여줄 버전 — 버전 번호가 가장 높은 것(상태 무관) */
+/** 해당 formula에서 대표로 보여줄 버전 — 버전 번호가 가장 높은 것(상태 무관, 결정 전 R&D 실험 버전 제외) */
 export function headlineVersion(row: FormulaListRow, hiddenVersionIds?: Set<string>) {
   const versions = [...(row.formula_versions ?? [])]
     .filter((v) => !hiddenVersionIds?.has(v.id))
@@ -82,9 +82,12 @@ function FormulasPage() {
   };
   const experiments = useQuery(formulaExperimentsQuery());
   const openExperiments = (experiments.data ?? []).filter((e) => e.status === "OPEN");
-  // 진행 중인 실험 버전은 생산용 목록의 대표 버전으로 보이지 않게 한다.
+  // 아직 적용(PROMOTED)되지 않은 실험 버전(진행 중·보관·폐기)은 생산용 목록의 대표 버전으로 보이지 않게 한다(#112).
   const hiddenVersionIds = new Set(
-    openExperiments.map((e) => e.version_id).filter((id): id is string => Boolean(id)),
+    (experiments.data ?? [])
+      .filter((e) => e.status !== "PROMOTED")
+      .map((e) => e.version_id)
+      .filter((id): id is string => Boolean(id)),
   );
 
   const searchTerm = search.trim().normalize("NFKC").toLocaleLowerCase();

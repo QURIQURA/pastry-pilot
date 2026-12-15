@@ -16,7 +16,8 @@ import {
 import { parseComponentPlan, productionDemandSummary } from "@/lib/order-component-plan";
 import { FormulaPicker } from "./FormulaPicker";
 import { sumBaseGrams } from "@/lib/work-session";
-import { fmtNumber, toGrams } from "@/lib/formula";
+import { fmtNumber, pickEffectiveFormulaVersion, toGrams } from "@/lib/formula";
+import { useExperimentOnlyVersionIds } from "@/lib/experiment-versions";
 import { ingredientDisplayName } from "@/lib/pilot";
 import { mouldAbbr, mouldMultiplierForRecipe, mouldQtyForRecipe } from "@/lib/component-size";
 import { invalidateProductionSync } from "@/lib/production-sync";
@@ -248,10 +249,15 @@ export function OrderComponentPlanRow({
     },
   });
   // 2026-11-13: 버전을 고르지 않는다 — 컴포넌트를 교체하면 새 포뮬라의 최신(번호 가장 높은) 버전을 자동 선택한다.
+  // 2026-12-15 (#112): 결정 전 R&D 실험 버전은 빼고 고른다(실험 목록을 불러온 뒤에만).
+  const experimentOnly = useExperimentOnlyVersionIds();
+  const appliedVersion = experimentOnly
+    ? pickEffectiveFormulaVersion(versions.data ?? [], experimentOnly)
+    : null;
   useEffect(() => {
-    const latest = versions.data?.[0];
-    if (!draft.version && latest) setDraft((d) => ({ ...d, version: latest.id, pinned: false }));
-  }, [draft.version, versions.data]);
+    if (!draft.version && appliedVersion)
+      setDraft((d) => ({ ...d, version: appliedVersion.id, pinned: false }));
+  }, [draft.version, appliedVersion]);
   const ingredients = useQuery(versionIngredientsQuery(draft.version));
   const base = sumBaseGrams(ingredients.data ?? []);
   // 몰드 기준: 레시피 기본 몰드(예: 6인치)와 이 주문에서 만들 목표 몰드(예: 8인치)의 기준중량 비율로 배수를 정한다.

@@ -10,6 +10,8 @@ import {
 import { resolveSlotGroup } from "@/lib/technique";
 import { applyDefaultWorkflowForFormulaVersion } from "@/lib/workflow-template";
 import { syncWorkSessionToPlanner } from "@/lib/work-session";
+import { pickEffectiveFormulaVersion } from "@/lib/formula";
+import { fetchExperimentOnlyVersionIds } from "@/lib/experiment-versions";
 
 /**
  * 제품에 저장된 하위 컴포넌트(product_components)를 생산 세션의 CORE 행(Sheet/Cream/Filling)으로 불러온다
@@ -25,7 +27,7 @@ export async function addProductComponentsToSession(
   productId: string,
 ): Promise<number> {
   const userId = await currentUserId();
-  const [productRows, formulas, techniques, existingRes] = await Promise.all([
+  const [productRows, formulas, techniques, existingRes, experimentOnly] = await Promise.all([
     client.fetchQuery({ ...productComponentsQuery(productId), staleTime: 0 }),
     client.fetchQuery(formulasQuery()),
     client.fetchQuery(techniqueCategoriesQuery()),
@@ -34,14 +36,16 @@ export async function addProductComponentsToSession(
       .select("formula_version_id, sort_order")
       .eq("work_session_id", sessionId)
       .is("parent_selection_id", null),
+    fetchExperimentOnlyVersionIds(),
   ]);
   if (existingRes.error) throw existingRes.error;
   const have = new Set((existingRes.data ?? []).map((r) => r.formula_version_id));
   let sort = (existingRes.data ?? []).reduce((m, r) => Math.max(m, r.sort_order), -1) + 1;
 
   // 2026-11-13: 상태와 무관하게 버전 번호가 가장 높은 레시피를 쓴다(제품에 고정된 버전도 따라간다).
+  // 2026-12-15 (#112): 결정 전 R&D 실험 버전은 뺀다.
   const pickVersion = (f: FormulaListRow) =>
-    [...f.formula_versions].sort((a, b) => b.version_number - a.version_number)[0] ?? null;
+    pickEffectiveFormulaVersion(f.formula_versions, experimentOnly);
 
   let added = 0;
   for (const pc of productRows) {

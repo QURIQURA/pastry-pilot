@@ -7,14 +7,29 @@ import { lockedSelectionIds, type LockSelection } from "@/lib/version-lock";
  * 최신 버전으로 옮긴다. 계량 진행 상태/작업 재료 연결은 같은 재료(ingredient_id)끼리 새 버전 줄로 옮겨 준다.
  * 새 버전이 없으면 아무 일도 하지 않는다. 바뀐 행 수를 돌려준다.
  * 2026-12-14 — 계량·작업이 이미 시작된 행은 그 버전에 잠근다(version-lock.ts). 진행 중 생산의 숫자가 바뀌지 않게.
+ * 2026-12-15 (#112) — 아직 적용(PROMOTED)되지 않은 R&D 실험 버전은 "최신"으로 치지 않는다(실험을 시작해도
+ * 진행 중 주문·제품이 따라가지 않음). 이미 실험 버전을 따라간 행은 적용 버전으로 되돌린다. 단, 생산 세션에서
+ * "R&D 실험으로 전환"한 행(진행 중 실험 버전 + version_pinned)은 일부러 실험 중인 것이므로 그대로 둔다.
  */
 export async function followLatestVersions(): Promise<number> {
-  const vers = await supabase.from("formula_versions").select("id, formula_id, version_number");
+  const [vers, exps] = await Promise.all([
+    supabase.from("formula_versions").select("id, formula_id, version_number"),
+    supabase.from("formula_experiments").select("version_id, status").not("version_id", "is", null),
+  ]);
   if (vers.error) throw vers.error;
+  if (exps.error) throw exps.error;
+  const experimentOnly = new Set<string>(); // 아직 적용 안 된 실험 버전 — 최신 후보에서 뺀다
+  const openTrial = new Set<string>(); // 진행 중(OPEN) 실험 버전
+  for (const e of exps.data ?? []) {
+    if (!e.version_id || e.status === "PROMOTED") continue;
+    experimentOnly.add(e.version_id);
+    if (e.status === "OPEN") openTrial.add(e.version_id);
+  }
   const latest = new Map<string, { id: string; n: number }>();
   const formulaOf = new Map<string, string>();
   for (const v of vers.data ?? []) {
     formulaOf.set(v.id, v.formula_id);
+    if (experimentOnly.has(v.id)) continue;
     const cur = latest.get(v.formula_id);
     if (!cur || v.version_number > cur.n)
       latest.set(v.formula_id, { id: v.id, n: v.version_number });
@@ -32,7 +47,7 @@ export async function followLatestVersions(): Promise<number> {
   const sel = await supabase
     .from("work_session_formula_versions")
     .select(
-      "id, work_session_id, formula_version_id, work_sessions!inner(status, orders(status, dietary_build_id))",
+      "id, work_session_id, formula_version_id, version_pinned, work_sessions!inner(status, orders(status, dietary_build_id))",
     )
     .is("parent_selection_id", null);
   if (sel.error) throw sel.error;
@@ -40,6 +55,7 @@ export async function followLatestVersions(): Promise<number> {
     id: string;
     work_session_id: string;
     formula_version_id: string;
+    version_pinned: boolean | null;
     work_sessions: {
       status: string;
       orders: { status: string; dietary_build_id: string | null } | null;
@@ -50,6 +66,7 @@ export async function followLatestVersions(): Promise<number> {
     if (!ws) return false;
     if (ws.orders && ["COMPLETED", "CANCELLED"].includes(ws.orders.status)) return false;
     if (ws.orders?.dietary_build_id) return false; // 식이 Build가 버전을 지정하므로 건드리지 않는다
+    if (r.version_pinned && openTrial.has(r.formula_version_id)) return false; // 세션에서 실험으로 전환한 행
     return target(r.formula_version_id) !== null;
   });
   const locked = candidates.length ? await findLockedSelections(candidates) : new Set<string>();

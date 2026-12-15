@@ -65,7 +65,15 @@ import { mouldAbbr, mouldQty, mouldMultiplierForRecipe } from "@/lib/component-s
 import { AdjustInput, ScaleAllPanel } from "@/components/pilot/RecipeScaleControls";
 import { round2, type ScaleMode } from "@/lib/recipe-scale";
 import { ExperimentCard } from "@/components/pilot/FormulaExperimentsTab";
-import { fmtNumber, toGrams, versionLabel, UNITS, type Mould } from "@/lib/formula";
+import {
+  fmtNumber,
+  pickEffectiveFormulaVersion,
+  toGrams,
+  versionLabel,
+  UNITS,
+  type Mould,
+} from "@/lib/formula";
+import { useExperimentOnlyVersionIds } from "@/lib/experiment-versions";
 import { formatProductSizeLabel } from "@/lib/product-size";
 import { IngredientPicker } from "@/components/pilot/IngredientPicker";
 import { formatDateTime } from "@/lib/datetime";
@@ -648,12 +656,14 @@ export function AddFormulaVersionForm({
   const [planIngredientG, setPlanIngredientG] = useState("");
   const baseWeights = useQuery(baseWeightsQuery());
   const formula = formulaList.find((f) => f.id === formulaId) ?? null;
-  const versionOptions = [...(formula?.formula_versions ?? [])].sort(
-    (a, b) => b.version_number - a.version_number,
-  );
+  const experimentOnly = useExperimentOnlyVersionIds();
   // 2026-11-13: 레시피 버전은 고르지 않는다 — 항상 버전 번호가 가장 높은 것.
-  const versionId = versionOptions[0]?.id ?? "";
-  const selectedVersion = versionOptions[0] ?? null;
+  // 2026-12-15 (#112): 결정 전 R&D 실험 버전은 빼고 고른다.
+  const selectedVersion = pickEffectiveFormulaVersion(
+    formula?.formula_versions ?? [],
+    experimentOnly,
+  );
+  const versionId = selectedVersion?.id ?? "";
   const scalingMode = formula?.components?.scaling_mode ?? null;
   // 2026-11-06: 배수를 정할 때 기준이 되도록 이 버전의 ×1 총 중량과(SHEET면) 기본 몰드·기준중량을 보여준다.
   const baseIngredients = useQuery(versionIngredientsQuery(versionId || null));
@@ -693,10 +703,10 @@ export function AddFormulaVersionForm({
     mutationFn: async (picked?: (typeof formulaList)[number]) => {
       const selectedFormula = picked ?? formula;
       const selectedVersionId = picked
-        ? [...(picked.formula_versions ?? [])].sort(
-            (a, b) => b.version_number - a.version_number,
-          )[0]?.id
+        ? pickEffectiveFormulaVersion(picked.formula_versions ?? [], experimentOnly)?.id
         : versionId;
+      if (!experimentOnly)
+        throw new Error("레시피 버전을 확인하는 중이에요. 잠시 후 다시 눌러 주세요.");
       const quantityMode = picked ? "MULT" : planMode;
       const quantity = picked ? 1 : multiplierNum;
       if (!selectedVersionId) throw new Error("Select a formula version");

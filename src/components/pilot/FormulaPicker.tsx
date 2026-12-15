@@ -11,6 +11,7 @@ import {
   formulaVersionDietaryTagLinksQuery,
   techniqueCategoriesQuery,
 } from "@/lib/queries";
+import { useExperimentOnlyVersionIds } from "@/lib/experiment-versions";
 import { inputClass, selectClass } from "./ui";
 
 interface FormulaPickerProps {
@@ -35,6 +36,7 @@ export function FormulaPicker({
   const tags = useQuery(dietaryTagsQuery());
   const [tagId, setTagId] = useState("");
   const links = useQuery({ ...formulaVersionDietaryTagLinksQuery(), enabled: Boolean(tagId) });
+  const experimentOnly = useExperimentOnlyVersionIds();
   const [search, setSearch] = useState("");
   const [scope, setScope] = useState<"compatible" | "unclassified" | "all">("compatible");
   const categories = techniques.data ?? [];
@@ -50,7 +52,12 @@ export function FormulaPicker({
     ? options.filter(
         (formula) =>
           formula.id === value ||
-          hasLatestVersionDietaryTag(formula.formula_versions, links.data ?? [], tagId),
+          hasLatestVersionDietaryTag(
+            formula.formula_versions,
+            links.data ?? [],
+            tagId,
+            experimentOnly,
+          ),
       )
     : options;
   const selected = formulas.data?.find((formula) => formula.id === value);

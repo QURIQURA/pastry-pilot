@@ -36,7 +36,8 @@ import {
   sumCostItemAssignments,
 } from "@/lib/cost";
 import { ProductCostItemsSection } from "@/components/pilot/ProductCostItemsSection";
-import { fmtNumber, toGrams } from "@/lib/formula";
+import { fmtNumber, pickEffectiveFormulaVersion, toGrams } from "@/lib/formula";
+import { useExperimentOnlyVersionIds } from "@/lib/experiment-versions";
 import { categoryPath } from "@/lib/pilot";
 import { formatProductSizeLabel, type ProductSize } from "@/lib/product-size";
 import type { TablesUpdate } from "@/integrations/supabase/types";
@@ -1361,19 +1362,20 @@ function ComponentUsageEditor({
   onSave: (patch: { formula_version_id?: string | null; quantity_g?: number | null }) => void;
 }) {
   const formulas = useQuery(formulasByComponentQuery(link.component_id ?? ""));
+  const experimentOnly = useExperimentOnlyVersionIds();
   // 2026-11-13: 버전은 고르지 않는다 — 포뮬라마다 번호가 가장 높은 버전이 항상 적용된다.
+  // 2026-12-15 (#112): 결정 전 R&D 실험 버전은 빼고, 실험 목록을 불러오기 전에는 자동 저장하지 않는다.
   const versionOptions = (formulas.data ?? []).flatMap((formula) => {
-    const latest = [...formula.formula_versions].sort(
-      (a, b) => b.version_number - a.version_number,
-    )[0];
+    const latest = pickEffectiveFormulaVersion(formula.formula_versions, experimentOnly);
     return latest ? [{ id: latest.id, label: `${formula.name} · V${latest.version_number}` }] : [];
   });
   const linkedFormulaLabel = (formulas.data ?? []).find((f) =>
     f.formula_versions.some((v) => v.id === link.formula_version_id),
   )?.name;
   const latestOfLinked = versionOptions.find((o) => o.label.startsWith(`${linkedFormulaLabel} · `));
-  const wantedVersionId =
-    latestOfLinked?.id ?? (link.formula_version_id ? null : versionOptions[0]?.id);
+  const wantedVersionId = !experimentOnly
+    ? null
+    : (latestOfLinked?.id ?? (link.formula_version_id ? null : versionOptions[0]?.id));
   useEffect(() => {
     if (wantedVersionId && wantedVersionId !== link.formula_version_id)
       onSave({ formula_version_id: wantedVersionId });
