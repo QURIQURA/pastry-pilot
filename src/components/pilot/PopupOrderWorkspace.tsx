@@ -22,7 +22,15 @@ import {
   type OrderStatus,
 } from "@/lib/queries";
 import { formatDateTime, formatTime, localDateTimeToISO, toLocalDateString } from "@/lib/datetime";
-import { readPopupPlan, validatePopupPlan, type PopupItem } from "@/lib/popup";
+import {
+  describePopupSessionSync,
+  popupItemRemoveMessage,
+  readPopupPlan,
+  readPopupSessionSync,
+  validatePopupPlan,
+  type PopupItem,
+} from "@/lib/popup";
+import { deletePlannerTasks } from "@/lib/work-session";
 import { invalidateProductionSync } from "@/lib/production-sync";
 import {
   paymentLabel,
@@ -85,6 +93,7 @@ export function PopupOrderWorkspace({ order }: { order: OrderListRow }) {
     }),
   );
   const validation = validatePopupPlan(plan);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
   const save = useMutation({
     mutationFn: async () => {
       if (validation) throw new Error(validation);
@@ -109,7 +118,18 @@ export function PopupOrderWorkspace({ order }: { order: OrderListRow }) {
         status: string;
         popup_plan: Json;
         order_number: string;
+        session_sync?: Json;
       };
+      // #114: 제거한 품목의 세션 — 기록 없으면 DB가 삭제, 있으면 보존. 삭제된 세션의 플래너 TASK도 정리.
+      const sync = readPopupSessionSync(result.session_sync);
+      const plannerError = await deletePlannerTasks(sync.planner_task_ids);
+      const summary = describePopupSessionSync(sync);
+      if (summary || plannerError)
+        setSessionNotice(
+          [summary, plannerError ? `플래너 작업 정리 실패: ${plannerError}` : null]
+            .filter(Boolean)
+            .join(" · "),
+        );
       return {
         sent: JSON.stringify(draft),
         state: {
@@ -346,6 +366,19 @@ export function PopupOrderWorkspace({ order }: { order: OrderListRow }) {
                   </button>
                 }
               >
+                {sessionNotice && (
+                  <div className="mb-2 flex items-start justify-between gap-2 border border-border bg-muted/40 px-2.5 py-1.5 text-xs">
+                    <span>{sessionNotice}</span>
+                    <button
+                      type="button"
+                      className="text-muted-foreground hover:text-foreground"
+                      onClick={() => setSessionNotice(null)}
+                      aria-label="알림 닫기"
+                    >
+                      ×
+                    </button>
+                  </div>
+                )}
                 {/* 2026-11-13 (연): 품목당 한 행 — 왼쪽은 기존 생산 품목, 오른쪽은 그 품목의 프리오더(기존 ORDERS) */}
                 <div className="space-y-2">
                   {plan.items.length > 0 && (
@@ -384,14 +417,27 @@ export function PopupOrderWorkspace({ order }: { order: OrderListRow }) {
                           <button
                             type="button"
                             className={buttonClass}
-                            onClick={() => {
+                            onClick={async () => {
+                              // #114: 세션이 연결된 품목은 저장 시 세션도 정리된다 — 기록 유무를 먼저 확인해 알려준다.
+                              let hasWork: boolean | null = null;
+                              if (item.work_session_id) {
+                                const { data, error } = await supabase.rpc(
+                                  "work_session_has_recorded_work",
+                                  { p_session_id: item.work_session_id },
+                                );
+                                hasWork = error ? null : (data ?? null);
+                              }
                               if (
                                 !item.work_session_id ||
-                                confirm(
-                                  "품목을 목록에서 제거할까요? 연결된 생산 기록은 유지됩니다.",
-                                )
+                                confirm(popupItemRemoveMessage(true, hasWork))
                               )
-                                setPlan({ items: plan.items.filter((i) => i.id !== item.id) });
+                                setDraft((d) => ({
+                                  ...d,
+                                  plan: {
+                                    ...d.plan,
+                                    items: d.plan.items.filter((i) => i.id !== item.id),
+                                  },
+                                }));
                             }}
                           >
                             제거

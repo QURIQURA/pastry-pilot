@@ -8,6 +8,7 @@
 //   유니크 인덱스(세션당 TASK 1개, 예전 단독 TASK 시절 잔재)가 남아 있어 여러 TASK를 만들 수 없기 때문.
 //   KORA ↔ WANN 매칭은 planner_task_id(행/블록 쪽)로만 기록한다.
 // - 요청 본문: { work_session_id?, remove_block_id?, delete_planner_task_ids? }
+//   delete_planner_task_ids만 보내도 된다(#114: 세션이 이미 삭제된 뒤 그 TASK만 정리).
 //   remove_block_id: 블록을 지우면서(배정 해제) 그 TASK도 같이 지우고 재동기화.
 //   delete_planner_task_ids: 컴포넌트 행 삭제처럼 KORA 행이 사라지기 전에 알던 TASK id를 정리.
 //   (PRODUCTION 서브태그가 붙은 TASK만 지운다 — 직접 만든 TASK는 건드리지 않는다.)
@@ -269,6 +270,7 @@ Deno.serve(async (req: Request) => {
     if (
       !sessionId &&
       !removeBlockId &&
+      deleteIds.length === 0 &&
       !body.daily_task_id &&
       !body.remove_daily_task_id &&
       !completeOrderId &&

@@ -14,4 +14,5 @@ psql "$SUPABASE_DB_URL" -X -q -v ON_ERROR_STOP=1 -f tests/dev-board-rls.sql
 psql "$SUPABASE_DB_URL" -X -q -v ON_ERROR_STOP=1 -f tests/production-date-only.sql
 psql "$SUPABASE_DB_URL" -X -q -v ON_ERROR_STOP=1 -f tests/popup-rejected.sql
 psql "$SUPABASE_DB_URL" -X -q -v ON_ERROR_STOP=1 -f tests/production-merge.sql
+psql "$SUPABASE_DB_URL" -X -q -v ON_ERROR_STOP=1 -f tests/popup-session-sync.sql
 echo "SQL tests passed."

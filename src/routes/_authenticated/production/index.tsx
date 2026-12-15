@@ -3,7 +3,12 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { currentUserId, productsQuery, workSessionsQuery } from "@/lib/queries";
-import { mergeWorkSessions, type WorkSession } from "@/lib/work-session";
+import {
+  deletePlannerTasks,
+  mergeWorkSessions,
+  plannerTaskIdsForSession,
+  type WorkSession,
+} from "@/lib/work-session";
 import { formatDateTime } from "@/lib/datetime";
 import { EmptyState } from "@/components/EmptyState";
 import { ProductionDashboard } from "@/components/pilot/ProductionDashboard";
@@ -149,11 +154,16 @@ function WorkSessionDeleteButton({
 
   const remove = useMutation({
     mutationFn: async () => {
+      // #114: 삭제하면 세션을 찾을 수 없으므로 플래너 TASK id를 먼저 모아뒀다가 삭제 후 정리한다.
+      // 팝업 품목에 연결된 세션이면 DB 트리거가 품목의 연결만 해제한다(품목·수량·프리오더 유지).
+      const plannerIds = await plannerTaskIdsForSession(sessionId);
       const { error } = await supabase.from("work_sessions").delete().eq("id", sessionId);
       if (error) throw error;
+      await deletePlannerTasks(plannerIds);
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["work_sessions"] });
+      await queryClient.invalidateQueries({ queryKey: ["orders"] });
     },
   });
 
@@ -167,7 +177,7 @@ function WorkSessionDeleteButton({
         e.stopPropagation();
         if (
           confirm(
-            `"${sessionName}" 작업 세션을 삭제할까요? 계량 진행 상태/배수 히스토리도 함께 삭제되며 되돌릴 수 없습니다.`,
+            `"${sessionName}" 작업 세션을 삭제할까요? 계량 진행 상태/배수 히스토리도 함께 삭제되며 되돌릴 수 없습니다. 팝업 품목에 연결돼 있으면 품목은 남고 연결만 해제됩니다.`,
           )
         )
           remove.mutate();
@@ -208,6 +218,7 @@ function WorkSessionMergeButton({
       setOpen(false);
       setTargetId("");
       await queryClient.invalidateQueries({ queryKey: ["work_sessions"] });
+      await queryClient.invalidateQueries({ queryKey: ["orders"] });
     },
   });
 

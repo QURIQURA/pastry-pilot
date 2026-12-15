@@ -407,6 +407,16 @@ export async function mergeWorkSessions(sourceId: string, targetId: string): Pro
     if (error) throw error;
   }
 
+  // #114: source가 팝업 품목에 연결돼 있었으면 그 연결을 target으로 옮긴다(target이 오더·다른 품목에
+  // 묶여 있지 않을 때만). 못 옮기면 아래 삭제 때 DB 트리거가 품목 연결만 해제한다.
+  {
+    const { error } = await supabase.rpc("move_popup_item_session", {
+      p_from: sourceId,
+      p_to: targetId,
+    });
+    if (error) throw error;
+  }
+
   // 소스 세션 삭제 — 남은 참조는 FK(ON DELETE CASCADE/SET NULL)로 정리된다.
   {
     const { error } = await supabase.from("work_sessions").delete().eq("id", sourceId);
@@ -437,6 +447,47 @@ export async function syncWorkSessionToPlanner(
           ? { delete_planner_task_ids: options.deletePlannerTaskIds }
           : {}),
       },
+    });
+    if (error) return error.message;
+    if (data && typeof data === "object" && "error" in data && data.error) {
+      return String((data as { error: unknown }).error);
+    }
+    return null;
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+}
+
+/**
+ * #114: 세션 삭제 전에 그 세션의 플래너 TASK id(컴포넌트 행 + 시간 블록)를 모은다. 삭제 후
+ * deletePlannerTasks로 정리한다 — 세션이 사라지면 Edge Function이 더 이상 찾을 수 없기 때문.
+ */
+export async function plannerTaskIdsForSession(sessionId: string): Promise<string[]> {
+  const { data: rows, error } = await supabase
+    .from("work_session_formula_versions")
+    .select("id, planner_task_id")
+    .eq("work_session_id", sessionId);
+  if (error) throw error;
+  const ids = new Set<string>();
+  for (const row of rows ?? []) if (row.planner_task_id) ids.add(row.planner_task_id);
+  const selectionIds = (rows ?? []).map((row) => row.id);
+  if (selectionIds.length > 0) {
+    const { data: blocks, error: blockError } = await supabase
+      .from("work_blocks")
+      .select("planner_task_id")
+      .in("work_session_formula_version_id", selectionIds);
+    if (blockError) throw blockError;
+    for (const block of blocks ?? []) if (block.planner_task_id) ids.add(block.planner_task_id);
+  }
+  return [...ids];
+}
+
+/** 이미 삭제된 세션의 플래너 TASK를 지운다(PRODUCTION 서브태그 TASK만). 실패 사유 또는 null. */
+export async function deletePlannerTasks(ids: string[]): Promise<string | null> {
+  if (ids.length === 0) return null;
+  try {
+    const { data, error } = await supabase.functions.invoke("sync-work-session-to-planner", {
+      body: { delete_planner_task_ids: ids },
     });
     if (error) return error.message;
     if (data && typeof data === "object" && "error" in data && data.error) {
