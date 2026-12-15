@@ -446,16 +446,31 @@ export function WorkflowView({
     await onTasksChanged();
   }
 
-  // 마운트 시 현재 시각(또는 진행중 Task) 근처로 자동 스크롤
-  useEffect(() => {
-    if (autoScrolled.current || !scrollRef.current) return;
-    autoScrolled.current = true;
+  // 열릴 때 현재 시각(시드니) 쪽으로 자동 스크롤(#113) — 현재 시각 줄이 박스 위에서 1/3쯤 오게.
+  // 오늘이 아니거나 범위 밖이면 진행 중 TASK → 가장 이른 시작 시각 순으로 맞춘다.
+  // 타임라인 박스는 TASK가 로드된 뒤에야 그려지므로, 박스가 생긴 첫 렌더에서 한 번만 스크롤한다.
+  function scrollTimelineToNow(behavior: ScrollBehavior = "auto") {
+    const el = scrollRef.current;
+    if (!el) return false;
     const inProgress = tasks.find((t) => t.status === "IN_PROGRESS" && t.actual_started_at);
-    const anchorMinute = inProgress?.actual_started_at
-      ? minutesFromDayStart(inProgress.actual_started_at, range.dayStr)
-      : (nowTop ?? 0) / PX_PER_MINUTE + range.startMinute;
-    const top = Math.max(0, (anchorMinute - range.startMinute) * PX_PER_MINUTE - ROW_HEIGHT * 2);
-    scrollRef.current.scrollTop = top;
+    const anchorMinute =
+      nowTop !== null
+        ? nowTop / PX_PER_MINUTE + range.startMinute
+        : inProgress?.actual_started_at
+          ? minutesFromDayStart(inProgress.actual_started_at, range.dayStr)
+          : range.startMinute;
+    const top = Math.max(
+      0,
+      (anchorMinute - range.startMinute) * PX_PER_MINUTE - el.clientHeight / 3,
+    );
+    el.scrollTo({ top, behavior });
+    return true;
+  }
+
+  useEffect(() => {
+    if (autoScrolled.current) return;
+    if (scrollTimelineToNow()) autoScrolled.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tasks, range, nowTop]);
 
   async function removeTask(task: WorkSessionTask) {
@@ -549,6 +564,17 @@ export function WorkflowView({
         </div>
       ) : (
         <>
+          {nowTop !== null && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                className="label-caps border border-border px-2 py-0.5 text-[10px] text-muted-foreground hover:text-foreground"
+                onClick={() => scrollTimelineToNow("smooth")}
+              >
+                지금
+              </button>
+            </div>
+          )}
           {/* ── TIMELINE (세로 24시간 × 가로 품목) ─────────────── */}
           <div ref={scrollRef} className="max-h-[640px] overflow-auto border border-border">
             <div

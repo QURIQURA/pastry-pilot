@@ -254,6 +254,7 @@ function effectiveEndAt(
 /**
  * Timeline은 24시간 전체 대신, 실제로 시작한 Task 중 가장 이른 시각을 기준으로
  * TIMELINE_WINDOW_HOURS(4시간)만 보여준다(2026-09-24, 하루 전체는 스크롤이 너무 길다는 피드백).
+ * 오늘 세션은 창을 현재 시각까지 늘리고, 화면은 열릴 때 현재 시각으로 스크롤한다(#113).
  * 아직 실제로 시작하지 않은 Task는 이 범위 계산에 포함되지 않는다.
  * 어느 Task도 아직 시작하지 않았으면 현재 시각이 속한 시(hour)를 기준으로 삼는다.
  */
@@ -268,10 +269,24 @@ export function computeTimelineRange(tasks: WorkSessionTask[]): TimelineRange {
     : minutesFromDayStart(new Date().toISOString(), dayStr);
   const startMinute = Math.floor(anchorMinute / 60) * 60;
 
+  // 2026-12-15(#113): 4시간 창이 "지금"을 넘어가면 현재 시각 줄이 아예 안 보였다 — 오늘 세션이면
+  // 창 끝을 현재 시각(시드니)과 마지막 TASK 시작/완료 시각 이후 1시간까지 늘린다(최소 4시간, 최대 24시간).
+  const marks = tasks
+    .flatMap((t) => [effectiveStartAt(t), effectiveEndAt(t)])
+    .filter((v): v is string => Boolean(v))
+    .map((iso) => minutesFromDayStart(iso, dayStr));
+  if (dayStr === toLocalDateString())
+    marks.push(minutesFromDayStart(new Date().toISOString(), dayStr));
+  const lastMinute = marks.length > 0 ? Math.max(...marks) : startMinute;
+  const endMinute = Math.min(
+    startMinute + 24 * 60,
+    Math.max(startMinute + TIMELINE_WINDOW_HOURS * 60, Math.ceil(lastMinute / 60) * 60 + 60),
+  );
+
   return {
     dayStr,
     startMinute,
-    endMinute: startMinute + TIMELINE_WINDOW_HOURS * 60,
+    endMinute,
   };
 }
 
