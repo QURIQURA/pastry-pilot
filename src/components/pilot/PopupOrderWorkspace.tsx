@@ -21,7 +21,7 @@ import {
   type OrderListRow,
   type OrderStatus,
 } from "@/lib/queries";
-import { formatDateTime, formatTime, localDateTimeToISO, toLocalDateString } from "@/lib/datetime";
+import { formatTime, localDateTimeToISO, toLocalDateString } from "@/lib/datetime";
 import { readPopupPlan, validatePopupPlan, type PopupItem } from "@/lib/popup";
 import { invalidateProductionSync } from "@/lib/production-sync";
 import {

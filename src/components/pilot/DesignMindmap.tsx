@@ -906,12 +906,6 @@ function MindmapCanvas({ boardId, focusNodeId }: { boardId: string; focusNodeId?
       ]);
   };
 
-  const setColor = (color: string) =>
-    setNodes((ns) =>
-      ns.map((n) =>
-        n.selected && n.type !== "image" ? ({ ...n, data: { ...n.data, color } } as NoteNode) : n,
-      ),
-    );
 
   // 선 편집 — 선택한 선의 글자와 화살표(없음 / → / ← / ↔).
   const selectedEdge = edges.find((e) => e.selected) ?? null;

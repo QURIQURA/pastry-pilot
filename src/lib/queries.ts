@@ -13,7 +13,6 @@ import type { Tables } from "@/integrations/supabase/types";
 import {
   analyzeBatch,
   computeLineCosts,
-  costPerGram,
   overheadPerUnit,
   sumCostItemAssignments,
 } from "@/lib/cost";
@@ -1119,18 +1118,6 @@ export const workBlocksQuery = () =>
           .select("*")
           .order("block_date", { ascending: true })
           .order("start_time", { ascending: true }),
-      ),
-  });
-
-/** 작업이 완료(DONE)된 TASK id — 작업 대기공간에서 완료된 컴포넌트를 빼는 데 쓴다. work_blocks 키 아래에 둬서 블록/TASK 갱신 때 같이 새로고침된다. */
-export const doneTaskIdsQuery = () =>
-  queryOptions({
-    queryKey: ["work_blocks", "done_task_ids"],
-    queryFn: async (): Promise<Set<string>> =>
-      new Set(
-        unwrap(await supabase.from("work_session_tasks").select("id").eq("status", "DONE")).map(
-          (t) => t.id,
-        ),
       ),
   });
 

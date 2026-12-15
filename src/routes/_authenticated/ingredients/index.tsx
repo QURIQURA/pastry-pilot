@@ -360,7 +360,6 @@ function IngredientsPage() {
 function CreateIngredientDialog({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const categories = useQuery(categoriesQuery());
   const functions = useQuery(ingredientFunctionsQuery());
 
   const [name, setName] = useState("");

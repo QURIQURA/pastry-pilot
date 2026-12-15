@@ -408,7 +408,6 @@ function NewExperimentModal({
   const [title, setTitle] = useState("");
   const [hypothesis, setHypothesis] = useState("");
 
-  const formula = formulas.find((f) => f.id === formulaId);
   const pickFormula = (id: string) => {
     setFormulaId(id);
     const vs = formulas.find((f) => f.id === id)?.formula_versions ?? [];

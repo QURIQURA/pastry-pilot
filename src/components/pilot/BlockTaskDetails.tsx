@@ -31,7 +31,7 @@ import {
   timerElapsedSec,
   type TaskTimer,
 } from "@/lib/task-timers";
-import { buttonClass, primaryButtonClass } from "@/components/pilot/ui";
+import { buttonClass } from "@/components/pilot/ui";
 import { cn } from "@/lib/utils";
 
 const smallInput = "h-7 border border-border bg-background px-1.5 text-xs tabular-nums";
