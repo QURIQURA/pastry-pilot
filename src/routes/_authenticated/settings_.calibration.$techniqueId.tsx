@@ -13,6 +13,7 @@ import { balanceTotals, compositionTotals } from "@/lib/formula-calc";
 import { formatDateTime } from "@/lib/datetime";
 import { useSetBreadcrumb } from "@/components/layout/breadcrumb-context";
 import { headlineVersion } from "./formulas/index";
+import { useExperimentOnlyVersionIds } from "@/lib/experiment-versions";
 import { SectionCard } from "@/components/pilot/ui";
 import { cn } from "@/lib/utils";
 
@@ -50,6 +51,7 @@ function CalibrationPage() {
   const path = techniquePath(list, techniqueId);
   const technique = path[path.length - 1] ?? null;
 
+  const experimentOnly = useExperimentOnlyVersionIds(); // 결정 전 R&D 실험 버전 제외(#112)
   const rows: FormulaListRow[] = [...(formulas.data ?? [])].sort((a, b) => {
     const base = Number(b.is_base_formula) - Number(a.is_base_formula);
     if (base !== 0) return base;
@@ -57,7 +59,7 @@ function CalibrationPage() {
   });
 
   const versionIds = rows
-    .map((row) => headlineVersion(row)?.id)
+    .map((row) => headlineVersion(row, experimentOnly)?.id)
     .filter((id): id is string => Boolean(id));
   const bulk = useQuery(versionIngredientsBulkQuery(versionIds));
 
@@ -78,7 +80,7 @@ function CalibrationPage() {
 
   const ingredientsByFormula = new Map<string, VersionIngredientRow[]>();
   for (const row of rows) {
-    const head = headlineVersion(row);
+    const head = headlineVersion(row, experimentOnly);
     ingredientsByFormula.set(row.id, (head ? bulk.data?.[head.id] : undefined) ?? []);
   }
 
@@ -160,7 +162,7 @@ function CalibrationPage() {
         ) : (
           <ul className="divide-y divide-border border border-border">
             {rows.map((row) => {
-              const head = headlineVersion(row);
+              const head = headlineVersion(row, experimentOnly);
               return (
                 <li key={row.id}>
                   <Link

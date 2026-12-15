@@ -10,6 +10,8 @@ import {
 } from "@/lib/queries";
 import { applyDefaultWorkflowForFormulaVersion } from "@/lib/workflow-template";
 import { syncWorkSessionToPlanner } from "@/lib/work-session";
+import { pickEffectiveFormulaVersion } from "@/lib/formula";
+import { useExperimentOnlyVersionIds } from "@/lib/experiment-versions";
 import { inputClass, primaryButtonClass } from "./ui";
 
 /**
@@ -61,8 +63,10 @@ export function DashboardComponentCopyForm({
     .filter((f) => f.formula_versions.length > 0)
     .sort((a, b) => (a.components?.name ?? a.name).localeCompare(b.components?.name ?? b.name));
   const source = list.find((f) => f.id === formulaId) ?? null;
+  const experimentOnly = useExperimentOnlyVersionIds();
+  // 적용 버전(결정 전 R&D 실험 버전 제외, #112)
   const latest = source
-    ? [...source.formula_versions].sort((a, b) => b.version_number - a.version_number)[0]
+    ? pickEffectiveFormulaVersion(source.formula_versions, experimentOnly)
     : null;
 
   const copy = useMutation({

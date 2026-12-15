@@ -8,7 +8,8 @@ import {
   type FormulaExperimentRow,
   type FormulaListRow,
 } from "@/lib/queries";
-import { versionLabel } from "@/lib/formula";
+import { pickEffectiveFormulaVersion, versionLabel } from "@/lib/formula";
+import { useExperimentOnlyVersionIds } from "@/lib/experiment-versions";
 import { formatDateTime } from "@/lib/datetime";
 import { EmptyState } from "@/components/EmptyState";
 import {
@@ -408,11 +409,13 @@ function NewExperimentModal({
   const [title, setTitle] = useState("");
   const [hypothesis, setHypothesis] = useState("");
 
+  const experimentOnly = useExperimentOnlyVersionIds();
   const formula = formulas.find((f) => f.id === formulaId);
   const pickFormula = (id: string) => {
     setFormulaId(id);
     const vs = formulas.find((f) => f.id === id)?.formula_versions ?? [];
-    const cur = [...vs].sort((a, b) => b.version_number - a.version_number)[0];
+    // 기준 = 적용 버전(결정 전 다른 실험 버전이 아닌 것, #112)
+    const cur = pickEffectiveFormulaVersion(vs, experimentOnly);
     setBaseId(cur?.id ?? "");
   };
 

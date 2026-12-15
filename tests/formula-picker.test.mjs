@@ -62,3 +62,19 @@ test("a dietary tag on an earlier version does not qualify the newest version", 
     true,
   );
 });
+
+test("R&D experiment versions are skipped as the applied version until promoted (#112)", async () => {
+  const { pickEffectiveFormulaVersion } = await loadTs("src/lib/formula.ts");
+  const versions = [
+    { id: "v1", version_number: 1 },
+    { id: "v2", version_number: 2 },
+    { id: "trial", version_number: 3 },
+  ];
+  assert.equal(pickEffectiveFormulaVersion(versions)?.id, "trial");
+  assert.equal(pickEffectiveFormulaVersion(versions, new Set(["trial"]))?.id, "v2");
+  // Nothing left after excluding: fall back to the highest version.
+  assert.equal(pickEffectiveFormulaVersion([versions[2]], new Set(["trial"]))?.id, "trial");
+  const links = [{ formula_version_id: "trial", dietary_tag_id: "gf" }];
+  assert.equal(hasLatestVersionDietaryTag(versions, links, "gf"), true);
+  assert.equal(hasLatestVersionDietaryTag(versions, links, "gf", new Set(["trial"])), false);
+});

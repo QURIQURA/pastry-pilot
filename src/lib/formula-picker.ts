@@ -1,3 +1,4 @@
+import { pickEffectiveFormulaVersion } from "@/lib/formula";
 import { resolveSlotGroup, type TechniqueCategory } from "@/lib/technique";
 
 interface FormulaCandidate {
@@ -56,12 +57,10 @@ export function hasLatestVersionDietaryTag(
   versions: readonly { id: string; version_number: number }[],
   links: readonly { formula_version_id: string; dietary_tag_id: string }[],
   tagId: string,
+  experimentOnly?: ReadonlySet<string>,
 ) {
-  const latest = versions.reduce<(typeof versions)[number] | undefined>(
-    (current, version) =>
-      !current || version.version_number > current.version_number ? version : current,
-    undefined,
-  );
+  // 적용 버전 = 번호가 가장 높은 것, 결정 전 R&D 실험 버전 제외(#112)
+  const latest = pickEffectiveFormulaVersion(versions, experimentOnly);
   return Boolean(
     latest &&
     links.some((link) => link.formula_version_id === latest.id && link.dietary_tag_id === tagId),

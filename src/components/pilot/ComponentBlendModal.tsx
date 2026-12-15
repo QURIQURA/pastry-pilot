@@ -4,7 +4,8 @@ import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/rea
 import { supabase } from "@/integrations/supabase/client";
 import { currentUserId } from "@/lib/queries";
 import { flattenBlend } from "@/lib/component-blend";
-import { fmtNumber } from "@/lib/formula";
+import { fmtNumber, pickEffectiveFormulaVersion } from "@/lib/formula";
+import { fetchExperimentOnlyVersionIds } from "@/lib/experiment-versions";
 import { TechniqueSelect } from "./TechniqueSelect";
 import { Field, buttonClass, inputClass, primaryButtonClass, selectClass } from "./ui";
 
@@ -29,16 +30,19 @@ export function ComponentBlendModal({ onClose }: { onClose: () => void }) {
         .eq("user_id", uid)
         .order("name");
       if (error) throw error;
-      return data.flatMap((f) =>
-        // 2026-11-13: 포뮬라마다 번호가 가장 높은 버전만 쓴다.
-        [...f.formula_versions]
-          .sort((x, y) => y.version_number - x.version_number)
-          .slice(0, 1)
-          .map((v) => ({
-            ...v,
-            label: `${f.components.name} · ${f.name} · V${v.version_number}`,
-          })),
-      );
+      const experimentOnly = await fetchExperimentOnlyVersionIds();
+      return data.flatMap((f) => {
+        // 2026-11-13: 포뮬라마다 번호가 가장 높은 버전만 쓴다(#112: 결정 전 R&D 실험 버전 제외).
+        const v = pickEffectiveFormulaVersion(f.formula_versions, experimentOnly);
+        return v
+          ? [
+              {
+                ...v,
+                label: `${f.components.name} · ${f.name} · V${v.version_number}`,
+              },
+            ]
+          : [];
+      });
     },
   });
   const ingredientQueries = useQueries({

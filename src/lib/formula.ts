@@ -28,12 +28,20 @@ export function versionLabel(versionNumber: number): string {
 /**
  * "적용 버전" 선택 규칙 (2026-11-13, 사용자 확정): 상태와 무관하게 version_number가 가장 높은 것.
  * 과거 버전은 COMPONENTS 탭에서 직접 열어야만 보인다.
+ * 2026-12-15 (#112): 아직 적용(PROMOTED)되지 않은 R&D 실험 버전(experimentOnly, experiment-versions.ts)은
+ * 후보에서 뺀다. 남는 버전이 없으면 예전처럼 전체에서 고른다.
  */
-export function pickEffectiveFormulaVersion<T extends { status: string; version_number: number }>(
-  versions: T[],
+export function pickEffectiveFormulaVersion<T extends { version_number: number; id?: string }>(
+  versions: readonly T[],
+  experimentOnly?: ReadonlySet<string>,
 ): T | null {
   if (versions.length === 0) return null;
-  return versions.reduce((best, v) => (v.version_number > best.version_number ? v : best));
+  const usable =
+    experimentOnly && experimentOnly.size
+      ? versions.filter((v) => !(v.id && experimentOnly.has(v.id)))
+      : versions;
+  const pool = usable.length ? usable : versions;
+  return pool.reduce((best, v) => (v.version_number > best.version_number ? v : best));
 }
 
 export const UNITS = ["g", "kg", "ml", "l", "ea", "%"] as const;
