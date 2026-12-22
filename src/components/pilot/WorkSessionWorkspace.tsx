@@ -2245,8 +2245,8 @@ type EditDraftRow = {
  * 행)의 formula_version_id를 새 버전으로 바로 바꿔서, 화면 이동 없이 바로 새 레시피를 쓰게 한다.
  * 재료 라인 id가 전부 새로 생기므로, 이 열에 쌓여있던 계량 진행상태(work_session_progress)는
  * 더 이상 의미가 없어 같이 지운다(새 버전 기준으로 다시 체크하면 됨) — multiplier/sort_order는
- * 그대로 유지. 새 버전은 다른 버전 생성과 동일하게 status "DRAFT"로 남고, CURRENT로 올리는 건
- * 여전히 포뮬라 페이지에서 별도로 하는 결정으로 남겨둔다. */
+ * 그대로 유지. 상태(DRAFT/CURRENT)는 2026-12-14부터 의미가 없다 —
+ * 적용 버전은 버전 번호가 가장 높은 것. */
 /** 변경 요약을 사용자가 손으로 적지 않고, 초안(draftRows) vs 원본을 비교해서 자동으로
  * 문구를 만든다(2026-10-14 사용자 요청: "서머리도 내가 적는게 아니고 자동으로 적어줘
  * 바뀐부분"). 양이 바뀐 재료는 "원래양 → 새양", 새로 추가한 재료는 "+ 이름 양", 지운 재료는
@@ -2652,7 +2652,6 @@ function EditFormulaVersionModal({
             user_id,
             formula_id: column.formulaId,
             version_number: nextNumber,
-            status: "DRAFT",
             default_mould_id: baseVersion.default_mould_id,
             default_base_weight_id: baseVersion.default_base_weight_id,
             // 2026-10-19 "테이블 통합" 1단계: 통합 default_capacity_id도 함께 복사(dual-write).
@@ -2788,7 +2787,6 @@ function EditFormulaVersionModal({
             user_id,
             formula_id: newFormula.id,
             version_number: 1,
-            status: "CURRENT",
             default_mould_id: baseVersion.default_mould_id,
             default_base_weight_id: baseVersion.default_base_weight_id,
             // 2026-10-19 "테이블 통합" 1단계: 통합 default_capacity_id도 함께 복사(dual-write).

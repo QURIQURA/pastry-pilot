@@ -10,13 +10,15 @@ export type FormulaVersion = Tables<"formula_versions">;
 export type FormulaVersionIngredient = Tables<"formula_version_ingredients">;
 export type FormulaVersionBatch = Tables<"formula_version_batches">;
 
-export const FORMULA_STATUSES = ["DRAFT", "TESTING", "CURRENT", "SUPERSEDED", "ARCHIVED"] as const;
+/**
+ * 2026-12-14 사용자 확정 — DRAFT/CURRENT/TESTING 상태는 의미가 없다(적용 버전은 항상 버전 번호가 가장
+ * 높은 것). formula_versions.status는 보관 표시용으로만 쓴다: ARCHIVED(보관/폐기), SUPERSEDED(옛 이전 버전).
+ * 그 밖의 값(DRAFT 등)은 DB 기본값일 뿐 화면에 보이거나 판단에 쓰이지 않는다.
+ */
+export const ARCHIVE_STATUSES = ["ARCHIVED", "SUPERSEDED"] as const;
 
-export type FormulaStatus = (typeof FORMULA_STATUSES)[number];
-
-/** DRAFT 외의 상태는 기본 잠금(읽기 전용) */
-export function isLockedStatus(status: FormulaStatus | string): boolean {
-  return status !== "DRAFT";
+export function isArchivedStatus(status: string | null | undefined): boolean {
+  return status === "ARCHIVED" || status === "SUPERSEDED";
 }
 
 export function versionLabel(versionNumber: number): string {
@@ -30,7 +32,6 @@ export function versionLabel(versionNumber: number): string {
 export function pickEffectiveFormulaVersion<T extends { status: string; version_number: number }>(
   versions: T[],
 ): T | null {
-  // 2026-11-13 사용자 확정: 상태(DRAFT/CURRENT/ARCHIVED)와 무관하게 버전 번호가 가장 높은 것이 항상 우선.
   if (versions.length === 0) return null;
   return versions.reduce((best, v) => (v.version_number > best.version_number ? v : best));
 }

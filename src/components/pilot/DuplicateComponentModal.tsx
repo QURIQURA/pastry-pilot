@@ -9,7 +9,7 @@ import { Field, buttonClass, inputClass, primaryButtonClass } from "./ui";
 /**
  * COMPONENT DUPLICATE 모달.
  * 원본 Component의 CURRENT FORMULA(재료/몰드/수율/배쓰워터)를 그대로 복사해
- * 새 Component + Formula + Formula Version(V1, CURRENT)을 한 번에 만든다.
+ * 새 Component + Formula + Formula Version(V1)을 한 번에 만든다.
  * (예: "Vanilla Chiffon" → "Cacao Chiffon" 하고 재료만 바꿔서 개발 시작하고 싶을 때)
  *
  * "기준 배합에서 시작"(CurrentFormulaPanel의 startFromBase)과 동일한 복사 로직이지만,
@@ -104,7 +104,6 @@ export function DuplicateComponentModal({
             user_id,
             formula_id: newFormula.id,
             version_number: 1,
-            status: "CURRENT",
             default_mould_id: sourceVersionFull.default_mould_id,
             yield_quantity: sourceVersionFull.yield_quantity,
             bath_water_g: sourceVersionFull.bath_water_g,
@@ -169,7 +168,7 @@ export function DuplicateComponentModal({
             "{sourceComponentName}"의 현재 배합을 그대로 복사해 새 COMPONENT를 만듭니다.
             {sourceVersion
               ? " (재료/몰드/수율 전부 복사됨 — 새 이름 짓고 나서 재료만 바꾸면 됩니다)"
-              : " (원본에 CURRENT 배합이 없어 COMPONENT만 새로 생성됩니다)"}
+              : " (원본에 배합이 없어 COMPONENT만 새로 생성됩니다)"}
           </p>
           <Field label="NEW COMPONENT NAME">
             <input

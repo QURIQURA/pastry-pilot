@@ -59,7 +59,7 @@ interface SheetRow {
   // NEW/변경됨/삭제됨 표시는 항상 버전의 실제 시간 순서(오래된→최신) 기준으로 미리 계산해둔다 —
   // 화면에서 열 순서를 드래그로 바꿔도(display order) 이 표시는 흔들리지 않게 하기 위함.
   flags: Map<string, CellFlags>;
-  /** PRICE 열 표시용 — CURRENT 버전(없으면 가장 최신 버전)에서의 이 재료 사용량×구입가 기준 원가.
+  /** PRICE 열 표시용 — 적용 버전(버전 번호가 가장 높은 것)에서의 이 재료 사용량×구입가 기준 원가.
    * 재료에 구입가 정보가 없거나 무게/부피 단위가 아니면 null(2026-09-23, "배치증량이 안 보이는 화면이라
    * 재료별 원가를 바로 옆에 보여주면 된다"는 사용자 요청). */
   priceCost: number | null;
@@ -149,7 +149,10 @@ export function VersionComparisonSheet({
       };
     });
     // NEW/변경됨/삭제됨 플래그를 버전의 실제 시간 순서로 한 번 계산해둔다.
-    const currentVersion = baseVersions.find((v) => v.status === "CURRENT");
+    const currentVersion = baseVersions.reduce<(typeof baseVersions)[number] | undefined>(
+      (best, v) => (!best || v.version_number > best.version_number ? v : best),
+      undefined,
+    );
     for (const sheetRow of sheetRows) {
       let prevCell: VersionIngredientRow | undefined;
       baseVersions.forEach((v, vIdx) => {
@@ -164,7 +167,7 @@ export function VersionComparisonSheet({
         sheetRow.flags.set(v.id, { isNew, changed, removed });
         if (cell) prevCell = cell;
       });
-      // PRICE — CURRENT 버전의 사용량 기준, 없으면 가장 최신에 값이 있던 버전 기준(Map은
+      // PRICE — 적용 버전(버전 번호가 가장 높은 것)의 사용량 기준, 없으면 가장 최신에 값이 있던 버전 기준(Map은
       // baseVersions 순서로 채워졌으므로 마지막 entry가 곧 가장 최신 버전의 셀).
       const priceCell =
         (currentVersion && sheetRow.byVersion.get(currentVersion.id)) ??

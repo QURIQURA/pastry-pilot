@@ -133,3 +133,29 @@ begin
   return to_jsonb(saved);
 end; $$;
 grant execute on function public.save_popup_stage(uuid,text,timestamptz) to authenticated;
+
+-- 20261214020000_formula_status_drop_current_meaning (#106) redefines functions that use these.
+do $$ begin
+  if not exists (select 1 from pg_type where typname = 'formula_status') then
+    create type public.formula_status as enum ('DRAFT','TESTING','CURRENT','SUPERSEDED','ARCHIVED','LOGGED');
+  end if;
+end $$;
+alter table public.formula_versions add column if not exists formula_id uuid;
+alter table public.formula_versions add column if not exists version_number integer not null default 1;
+alter table public.formula_versions add column if not exists status public.formula_status not null default 'DRAFT';
+alter table public.orders add column if not exists dietary_build_id uuid;
+create table if not exists public.dietary_build_items (
+  id uuid primary key,
+  user_id uuid not null,
+  build_id uuid not null,
+  formula_version_id uuid not null
+);
+create table if not exists public.formula_experiments (
+  id uuid primary key,
+  user_id uuid not null,
+  formula_id uuid,
+  version_id uuid,
+  status text not null default 'OPEN',
+  decided_at timestamptz
+);
+alter table public.work_session_formula_versions add column if not exists sort_order integer not null default 0;

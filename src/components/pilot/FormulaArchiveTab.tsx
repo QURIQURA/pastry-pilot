@@ -7,7 +7,7 @@ import { formatDateTime } from "@/lib/datetime";
 import { EmptyState } from "@/components/EmptyState";
 import { buttonClass } from "@/components/pilot/ui";
 
-/** 보관 탭 — 이전 버전(SUPERSEDED), 옛 초안·실험 기록·폐기(ARCHIVED). ARCHIVED는 DRAFT로 되살릴 수 있다. */
+/** 보관 탭 — 이전 버전(SUPERSEDED), 옛 초안·실험 기록·폐기(ARCHIVED). ARCHIVED는 되살릴 수 있다(보관 표시만 해제, 값은 DB 기본값 DRAFT). */
 export function FormulaArchiveTab() {
   const queryClient = useQueryClient();
   const versions = useQuery(archivedVersionsQuery());
