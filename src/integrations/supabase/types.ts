@@ -4974,6 +4974,10 @@ export type Database = {
         Args: { p_provider_ref?: string; p_request_id: string }
         Returns: undefined
       }
+      move_popup_item_session: {
+        Args: { p_from: string; p_to: string }
+        Returns: boolean
+      }
       pilot_sync_order_slot: {
         Args: {
           p_formula: string
@@ -5190,6 +5194,10 @@ export type Database = {
       submit_order_request: {
         Args: { p_password: string; p_request: Json }
         Returns: Json
+      }
+      work_session_has_recorded_work: {
+        Args: { p_session_id: string }
+        Returns: boolean
       }
     }
     Enums: {

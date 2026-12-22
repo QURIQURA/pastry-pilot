@@ -124,3 +124,55 @@ export function removePopupCategory(plan: PopupPlan, id: string, targetId?: stri
     checklist: plan.checklist.map((c) => (c.group === id ? { ...c, group: targetId! } : c)),
   };
 }
+
+/** #114: 팝업 저장 결과의 세션 정리 요약(save_popup_order가 돌려준다). */
+export interface PopupSessionSync {
+  deleted: { session_id: string; item_label: string }[];
+  kept: { session_id: string; item_label: string }[];
+  planner_task_ids: string[];
+}
+export function readPopupSessionSync(value: unknown): PopupSessionSync {
+  const v =
+    value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Partial<PopupSessionSync>)
+      : {};
+  const list = (x: unknown) =>
+    Array.isArray(x)
+      ? x.filter(
+          (r): r is { session_id: string; item_label: string } =>
+            !!r &&
+            typeof r === "object" &&
+            typeof (r as { session_id?: unknown }).session_id === "string",
+        )
+      : [];
+  return {
+    deleted: list(v.deleted),
+    kept: list(v.kept),
+    planner_task_ids: Array.isArray(v.planner_task_ids)
+      ? v.planner_task_ids.filter((x): x is string => typeof x === "string")
+      : [],
+  };
+}
+/** 품목 제거 후 세션에 일어난 일을 한 줄로. 아무 일도 없으면 null. */
+export function describePopupSessionSync(sync: PopupSessionSync): string | null {
+  const parts: string[] = [];
+  if (sync.deleted.length)
+    parts.push(
+      `기록 없는 생산 세션 ${sync.deleted.length}개 삭제 (${sync.deleted.map((d) => d.item_label).join(", ")})`,
+    );
+  if (sync.kept.length)
+    parts.push(
+      `기록이 있는 생산 세션 ${sync.kept.length}개는 보존 (${sync.kept.map((k) => k.item_label).join(", ")})`,
+    );
+  return parts.length ? parts.join(" · ") : null;
+}
+/** 품목 제거 확인 문구 — 세션 기록 유무에 따라 무엇이 일어나는지 알려준다. */
+export function popupItemRemoveMessage(
+  hasSession: boolean,
+  hasRecordedWork: boolean | null,
+): string {
+  if (!hasSession) return "품목을 목록에서 제거할까요?";
+  if (hasRecordedWork === false)
+    return "품목을 제거할까요? 연결된 생산 세션에 기록이 없어서 세션도 함께 삭제됩니다.";
+  return "품목을 제거할까요? 연결된 생산 세션에는 기록이 있어 세션은 삭제하지 않고 보존합니다(메모에 제거 사실이 남습니다).";
+}
