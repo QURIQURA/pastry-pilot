@@ -26,8 +26,6 @@ import {
   ZoomOut,
   type LucideIcon,
 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
-import type { Json } from "@/integrations/supabase/types";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { getMeta, PRIORITY_LABEL, type NodeMeta } from "@/lib/boards/mindmap-node-meta";
 import { progressText, useTaskDone } from "@/lib/boards/use-task-progress";
@@ -49,7 +47,10 @@ import {
   type MatrixSaved,
   type ZoneId,
 } from "@/lib/boards/value-matrix";
-import { useAutosave } from "@/lib/boards/use-autosave";
+import { useAutosave, type SaveStatus } from "@/lib/boards/use-autosave";
+import { loadBoard, saveBoardContent, versionOf, type BoardVersion } from "@/lib/boards/save";
+import { ConflictBar, useNewerBoard } from "./ConflictBar";
+import { NoteToBoard, noteBadge, useElementNotes, useReportElement } from "./LinkedNotes";
 import { MindmapDetailPanel } from "./MindmapDetailPanel";
 import { MatrixImportDialog } from "./MatrixImportDialog";
 
@@ -222,7 +223,7 @@ function CardNodeView({ data, selected }: NodeProps<MNode>) {
       </span>
       {d._prog && (
         <span className="shrink-0 rounded-full border border-slate-300 bg-slate-50 px-2 font-mono text-[11px] leading-5">
-          작업 {d._prog}
+          {d._prog}
         </span>
       )}
     </div>
@@ -321,13 +322,18 @@ const newId = () => `c-${Date.now().toString(36)}-${Math.random().toString(36).s
 function MatrixCanvas({
   boardId,
   focusCardId,
+  onReload,
 }: {
   boardId: string;
   focusCardId?: string | undefined;
+  onReload: () => void;
 }) {
   const [nodes, setNodes, onNodesChange] = useNodesState<MNode>([]);
   const [loaded, setLoaded] = useState(false);
-  const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const version: BoardVersion = useRef<number | null>(null);
+  const overwrite = useRef(false);
+  const noteCounts = useElementNotes(boardId);
+  const [status, setStatus] = useState<SaveStatus>("idle");
   const { fitView, zoomIn, zoomOut, zoomTo } = useReactFlow();
   const [panelId, setPanelId] = useState<string | null>(null);
   const [panelFolded, setPanelFolded] = useState(false);
@@ -357,16 +363,13 @@ function MatrixCanvas({
   useEffect(() => {
     let alive = true;
     void (async () => {
-      const { data, error } = await supabase
-        .from("design_moodboards")
-        .select("matrix")
-        .eq("id", boardId)
-        .single();
+      const data = await loadBoard(boardId).catch(() => null);
       if (!alive) return;
-      if (error) {
+      if (!data) {
         setStatus("error");
         return;
       }
+      version.current = versionOf(data);
       const saved = (data.matrix ?? {}) as MatrixSaved;
       v1Raw.current = saved.meta?.v;
       const cfg = mergeConfig(saved.config, saved.meta?.v);
@@ -465,19 +468,17 @@ function MatrixCanvas({
     };
     return payload;
   };
-  useAutosave({
+  const { flush, isClean } = useAutosave({
     enabled: loaded,
     deps: [nodes, unOpen],
     build: buildPayload,
     save: async (payload) => {
-      const { error } = await supabase
-        .from("design_moodboards")
-        .update({ matrix: payload as unknown as Json, updated_at: new Date().toISOString() })
-        .eq("id", boardId);
-      if (error) throw error;
+      await saveBoardContent(boardId, "matrix", payload, version, overwrite.current);
+      overwrite.current = false;
     },
     onStatus: setStatus,
   });
+  useNewerBoard(boardId, version, isClean, onReload);
 
   const cards = useMemo(() => nodes.filter(isCard), [nodes]);
 
@@ -523,12 +524,15 @@ function MatrixCanvas({
                 ...n.data,
                 _match: matchSet.has(n.id),
                 _dim: q !== "" && !matchSet.has(n.id),
-                _prog: progressText(getMeta(n.data).taskIds, taskDone),
+                _prog: noteBadge(
+                  progressText(getMeta(n.data).taskIds, taskDone),
+                  noteCounts.get(n.id),
+                ),
               },
             } as MNode)
           : n,
       ),
-    [nodes, matchSet, q, taskDone],
+    [nodes, matchSet, q, taskDone, noteCounts],
   );
 
   // ── 카드 조작 ──
@@ -624,13 +628,13 @@ function MatrixCanvas({
     if (panelId && loaded && !panelNode) setPanelId(null);
   }, [panelId, panelNode, loaded]);
   // 2026-11-13: Planner에서 연결된 원본 TASK를 클릭해 돌아올 때(design-moodboard 라우트의
-  // ?node= 파라미터) 해당 카드로 바로 이동 — 보드가 로드된 뒤 한 번만 실행.
-  const focusedOnce = useRef(false);
+  // ?node= 파라미터) 해당 카드로 바로 이동 — 보드가 로드된 뒤 대상마다 한 번만 실행.
+  const focusedOnce = useRef<string | null>(null);
   useEffect(() => {
-    if (!loaded || !focusCardId || focusedOnce.current) return;
+    if (!loaded || !focusCardId || focusedOnce.current === focusCardId) return;
     const card = cards.find((n) => n.id === focusCardId);
     if (!card) return;
-    focusedOnce.current = true;
+    focusedOnce.current = focusCardId;
     if (cd(card).quad === "unassigned" && !unOpen) setUnOpen(true);
     setPanelId(focusCardId);
     setTimeout(
@@ -678,6 +682,7 @@ function MatrixCanvas({
     saving: "저장 중…",
     saved: "저장됨",
     error: "저장 실패 — 새로고침 후 다시 시도",
+    conflict: "저장 안 됨",
   }[status];
   const importedSrc = useMemo(
     () => new Set(cards.map((n) => cd(n).src).filter(Boolean) as string[]),
@@ -695,8 +700,19 @@ function MatrixCanvas({
   const zoneTitle = (z: ZoneId) =>
     String(nodes.find((n) => n.id === `zone-${z}`)?.data["title"] ?? z);
 
+  useReportElement(panelId);
+
   return (
     <div className="mm space-y-1.5">
+      {status === "conflict" && (
+        <ConflictBar
+          onReload={onReload}
+          onOverwrite={() => {
+            overwrite.current = true;
+            flush();
+          }}
+        />
+      )}
       <div className="flex flex-wrap items-center gap-1">
         <div className="relative">
           <Search className="pointer-events-none absolute left-2 top-2 h-4 w-4 text-muted-foreground" />
@@ -739,6 +755,11 @@ function MatrixCanvas({
         >
           <Plus className="h-4 w-4" /> Add Idea
         </button>
+        <NoteToBoard
+          boardId={boardId}
+          className={tb}
+          add={(title) => addCard("unassigned", { title })}
+        />
         <button
           type="button"
           className={txtBtn}
@@ -821,8 +842,8 @@ function MatrixCanvas({
             <p>· 카드 클릭 = 오른쪽 상세 패널(설명·체크리스트·링크·플래너 작업).</p>
             <p>· 축 이름·사분면 이름은 글자를 눌러 바로 고칠 수 있어요.</p>
             <p>
-              · 분류 전 아이디어는 Unassigned(기본 접힘)에 둬요. 카드 옆 `작업 1/2`는 플래너 작업
-              진행이에요.
+              · 분류 전 아이디어는 Unassigned(기본 접힘)에 둬요. 카드의 `✓ 1/2`는 플래너 작업 진행,
+              `노트 1`은 연결된 노트 수예요.
             </p>
             <p>· 휠 = 확대/축소, 빈 곳 드래그 = 화면 이동, Delete = 선택한 카드 삭제.</p>
           </PopoverContent>
@@ -929,9 +950,16 @@ export function DesignValueMatrix({
   boardId: string;
   focusCardId?: string | undefined;
 }) {
+  // A new key loads the board again from the database.
+  const [copy, setCopy] = useState(0);
   return (
     <ReactFlowProvider>
-      <MatrixCanvas boardId={boardId} focusCardId={focusCardId} />
+      <MatrixCanvas
+        key={copy}
+        boardId={boardId}
+        focusCardId={focusCardId}
+        onReload={() => setCopy((n) => n + 1)}
+      />
     </ReactFlowProvider>
   );
 }

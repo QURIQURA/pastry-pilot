@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Eraser, ImagePlus, Move, RotateCw, StickyNote, X } from "lucide-react";
+import { Eraser, ImagePlus, Move, NotebookText, RotateCw, StickyNote, X } from "lucide-react";
 import { removeBackground } from "@imgly/background-removal";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -10,7 +10,16 @@ import {
   uploadBoardImage,
   type DesignMoodboardItem,
 } from "@/lib/boards/backend";
-import { BoardImage } from "./BoardImage";
+import { BoardImage, isNoteImage } from "./BoardImage";
+import {
+  LinkedNotes,
+  NoteToBoard,
+  useBoardNav,
+  useElementNotes,
+  useReportElement,
+} from "./LinkedNotes";
+import { NoteImagePicker } from "./NoteImagePicker";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { SectionCard, buttonClass } from "@/components/boards/ui";
 import { cn } from "@/lib/utils";
 
@@ -229,10 +238,20 @@ type UndoEntry =
 
 const MAX_UNDO_ENTRIES = 50;
 
-export function DesignMoodboardSection({ boardId, title }: { boardId: string; title: string }) {
+export function DesignMoodboardSection({
+  boardId,
+  title,
+  focusItemId,
+}: {
+  boardId: string;
+  title: string;
+  focusItemId?: string | undefined;
+}) {
   return (
     <MoodboardCanvas
       title={title}
+      boardId={boardId}
+      focusItemId={focusItemId}
       source={{
         table: "design_moodboard_items",
         folder: `design/${boardId}`,
@@ -243,11 +262,62 @@ export function DesignMoodboardSection({ boardId, title }: { boardId: string; ti
   );
 }
 
+/** Linked notes of one item: a small button on the card, with the number once there are any. */
+function ItemNotes({
+  boardId,
+  item,
+}: {
+  boardId: string;
+  item: Pick<MoodboardItem, "id" | "kind" | "content">;
+}) {
+  const count = useElementNotes(boardId).get(item.id) ?? 0;
+  const text = item.kind === "note" ? (item.content ?? "").trim() : "";
+  const [first = "", ...rest] = text.split("\n");
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className={cn(
+            "absolute -bottom-2 left-1/2 h-5 -translate-x-1/2 items-center gap-0.5 rounded-full border border-border bg-background px-1.5 font-mono text-[10px] text-muted-foreground hover:text-foreground data-[state=open]:flex",
+            count ? "flex" : "hidden group-hover:flex",
+          )}
+          onPointerDown={(e) => e.stopPropagation()}
+          title="연결된 노트"
+        >
+          <NotebookText className="h-3 w-3" /> {count || ""}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        className="w-72 rounded-none p-3"
+        // React sends the popover's events up to the canvas: without this, typing or dragging in it
+        // would undo or move items on the board.
+        onPointerDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
+        onPaste={(e) => e.stopPropagation()}
+      >
+        <LinkedNotes
+          boardId={boardId}
+          elementId={item.id}
+          title={first || (item.kind === "image" ? "Moodboard image" : "")}
+          body={rest.join("\n").trim()}
+        />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export function MoodboardCanvas({
   source,
   title = "MOOD BOARD",
+  boardId,
+  focusItemId,
 }: {
   source: MoodboardSource;
+  /** Set for design boards; note links are offered only for these. */
+  boardId?: string | undefined;
+  /** Item to bring into view (link from a note). */
+  focusItemId?: string | undefined;
   title?: string;
 }) {
   const queryClient = useQueryClient();
@@ -289,6 +359,10 @@ export function MoodboardCanvas({
   const pendingUndoRef = useRef<
     Map<string, { before: Partial<MoodboardItem>; timer: ReturnType<typeof setTimeout> }>
   >(new Map());
+
+  const linkable = !!useBoardNav() && !!boardId;
+  const [activeId, setActiveId] = useState<string | null>(null);
+  useReportElement(activeId);
 
   const invalidate = async () => {
     await queryClient.invalidateQueries({ queryKey: queryOpts.queryKey });
@@ -484,6 +558,49 @@ export function MoodboardCanvas({
       setRemovingBgId(null);
     }
   };
+
+  /** A memo that stands for an existing note, or one of its images. The note itself is not copied. */
+  const addFromNote = async (row: {
+    kind: "note" | "image";
+    content?: string;
+    image_url?: string;
+  }) => {
+    const { data: inserted, error: insertError } = await supabase
+      .from(tableName)
+      .insert({
+        user_id: await currentUserId(),
+        ...scopeFields,
+        ...row,
+        ...defaultDropPoint(),
+        ...(row.kind === "note"
+          ? { ...DEFAULT_NOTE_SIZE, color: NOTE_COLORS[0] }
+          : { width: DEFAULT_IMAGE_WIDTH, height: DEFAULT_IMAGE_WIDTH }),
+        rotation: 0,
+        z_index: maxZ + 1,
+      } as never)
+      .select("id")
+      .single();
+    if (insertError) throw insertError;
+    pushUndo({ type: "insert", id: inserted.id });
+    await invalidate();
+    return inserted.id;
+  };
+
+  // 노트에서 특정 아이템으로 들어온 경우 — 대상마다 한 번, 그 아이템을 화면 가운데로.
+  const focusedItem = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focusItemId || focusedItem.current === focusItemId) return;
+    const it = items.data?.find((r) => r.id === focusItemId);
+    const r = boardRef.current?.getBoundingClientRect();
+    if (!it || !r) return;
+    focusedItem.current = focusItemId;
+    setView({
+      z: 1,
+      x: r.width / 2 - (it.x + it.width / 2),
+      y: BOARD_HEIGHT / 2 - (it.y + it.height / 2),
+    });
+    setActiveId(focusItemId);
+  }, [focusItemId, items.data]);
 
   const bringToFront = (item: MoodboardItem) => {
     if (item.z_index === maxZ) return;
@@ -776,6 +893,22 @@ export function MoodboardCanvas({
             <StickyNote className="mr-1 inline h-3.5 w-3.5" />
             NOTE
           </button>
+          {linkable && (
+            <>
+              <NoteToBoard
+                boardId={boardId}
+                className={buttonClass}
+                add={(t) => addFromNote({ kind: "note", content: t })}
+              >
+                <NotebookText className="mr-1 inline h-3.5 w-3.5" />
+                LINK NOTE
+              </NoteToBoard>
+              <NoteImagePicker
+                boardId={boardId}
+                add={(src) => addFromNote({ kind: "image", image_url: src })}
+              />
+            </>
+          )}
         </div>
       }
     >
@@ -797,6 +930,7 @@ export function MoodboardCanvas({
         onPointerDown={(e) => {
           // 아이템이 아닌 빈 곳을 누르면 캔버스를 잡고 이동한다.
           if (e.target !== e.currentTarget && e.target !== worldRef.current) return;
+          setActiveId(null);
           panSession.current = { sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y };
           setPanning(true);
         }}
@@ -821,7 +955,10 @@ export function MoodboardCanvas({
             return (
               <div
                 key={item.id}
-                className="group absolute"
+                className={cn(
+                  "group absolute",
+                  linkable && activeId === item.id && "outline outline-1 outline-foreground",
+                )}
                 style={{
                   left: pos.x,
                   top: pos.y,
@@ -833,7 +970,10 @@ export function MoodboardCanvas({
                 // 2026-10-14 사용자 요청: "도형 어디를 눌러도 맨앞으로 당겨지도록, 이미지처럼" —
                 // 캡처 단계에서 먼저 실행되므로 헤더/텍스트영역의 stopPropagation과 무관하게
                 // 카드 어디를 클릭하든(텍스트영역 포함) 항상 맨 앞으로 올라온다.
-                onPointerDownCapture={() => bringToFront(item)}
+                onPointerDownCapture={() => {
+                  setActiveId(item.id);
+                  bringToFront(item);
+                }}
               >
                 {/* (A) 셰입 클리핑 사각지대 대책 — 잘리지 않는 전체 박스 투명 이동 레이어를
                   셰입 박스보다 먼저(= 아래에) 둔다. 셰입이 그려진 부분은 그 위의 실제 헤더/
@@ -1059,7 +1199,9 @@ export function MoodboardCanvas({
                 {/* 2026-10-14 사용자 요청: "무드보드에 이미지 배경지우는거 기능 추가할수있어?" —
                   이미지 카드 좌상단에 호버하면 나타나는 지우개 버튼. 처리 중엔 스피너로 바뀌고
                   다른 아이템의 버튼은 비활성화된다(동시에 하나씩만). */}
-                {item.kind === "image" && (
+                {linkable && <ItemNotes boardId={boardId} item={item} />}
+                {/* 노트의 비공개 이미지는 공개 저장소에 복사본을 만들지 않도록 배경 제거를 숨긴다. */}
+                {item.kind === "image" && !isNoteImage(item.image_url) && (
                   <button
                     type="button"
                     className={cn(

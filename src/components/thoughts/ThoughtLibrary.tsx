@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -6,6 +6,8 @@ import {
   ArrowLeft,
   ArrowRight,
   BookMarked,
+  CircleDot,
+  Clock,
   Focus,
   GitFork,
   Grid2x2,
@@ -20,17 +22,36 @@ import {
   Plus,
   Shapes,
   Sparkles,
+  Telescope,
   Waypoints,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { BoardNavProvider, type BoardNav } from "@/components/boards/LinkedNotes";
+import { BoardList, type OpenBoard } from "@/components/boards/BoardList";
+import { BoardSidePanel } from "@/components/boards/BoardSidePanel";
+import {
+  addLink,
+  markBoardOpened,
+  pickBoard,
+  sortBoards,
+  updateBoard,
+  useBoardElements,
+  useRefreshWorkspace,
+  useWorkspace,
+  type BoardKind,
+} from "@/lib/boards/workspace";
+import type { DesignMoodboard } from "@/lib/boards/backend";
 import { NoteEditor } from "./NoteEditor";
 import { NoteSidePanel } from "./NoteSidePanel";
 import { GraphView } from "./GraphView";
 import { ThemesView, ThemeTree } from "./ThemesView";
 import { SourcesView } from "./SourcesView";
+import { Rediscover, type RediscoverView } from "./Rediscover";
+import { boardNode } from "@/lib/thoughts/graph";
+import { setGraphView } from "@/lib/thoughts/graph-state";
 import {
   EMPTY_FILTERS,
   NoteFiltersBar,
@@ -49,13 +70,24 @@ import {
   useNote,
   isInboxNote,
   markOpened,
-  recentNotes,
+  themeDescendants,
   usePatchThoughts,
   useThoughtIndex,
   type ThoughtIndex,
 } from "@/lib/thoughts/data";
 
-export type LibraryView = "inbox" | "all" | "themes" | "graph" | "sources" | "archive";
+export const LIBRARY_VIEWS = [
+  "inbox",
+  "all",
+  "graph",
+  "themes",
+  "recent",
+  "forgotten",
+  "progress",
+  "sources",
+  "archive",
+] as const;
+export type LibraryView = (typeof LIBRARY_VIEWS)[number];
 
 export interface LibrarySearch {
   view?: LibraryView | undefined;
@@ -69,7 +101,6 @@ export interface LibrarySearch {
   node?: string | undefined;
 }
 
-export type BoardKind = "MOOD" | "MIND" | "MATRIX";
 export interface BoardToolProps {
   kind: BoardKind;
   boardId: string | null;
@@ -85,9 +116,12 @@ const TOOLS: { key: BoardKind; label: string; icon: typeof Inbox }[] = [
 
 const NAV: { key: LibraryView; label: string; icon: typeof Inbox }[] = [
   { key: "inbox", label: "Inbox", icon: Inbox },
-  { key: "all", label: "All Notes", icon: NotebookText },
-  { key: "themes", label: "Themes", icon: Shapes },
+  { key: "all", label: "All Items", icon: NotebookText },
   { key: "graph", label: "Graph View", icon: Network },
+  { key: "themes", label: "Themes", icon: Shapes },
+  { key: "recent", label: "Recent", icon: Clock },
+  { key: "forgotten", label: "Forgotten Thoughts", icon: Telescope },
+  { key: "progress", label: "In Progress", icon: CircleDot },
   { key: "sources", label: "Sources", icon: BookMarked },
   { key: "archive", label: "Archive", icon: Archive },
 ];
@@ -125,6 +159,14 @@ export function ThoughtLibrary({
 
   const [leftOpen, setLeftOpen] = usePersistentFlag("thoughts.leftOpen", true);
   const [rightOpen, setRightOpen] = usePersistentFlag("thoughts.rightOpen", true);
+  // Boards need the width, so their panel starts closed unless the screen is very wide.
+  const [boardRightOpen, setBoardRightOpen] = usePersistentFlag(
+    "thoughts.boardRightOpen",
+    typeof window !== "undefined" && window.innerWidth >= 1800,
+  );
+  const [elementId, setElementId] = useState<string | null>(null);
+  const ws = useWorkspace();
+  const refreshWorkspace = useRefreshWorkspace();
   const [focusMode, setFocusMode] = useState(false);
   const [mobileLeft, setMobileLeft] = useState(false);
   const [mobileRight, setMobileRight] = useState(false);
@@ -174,6 +216,50 @@ export function ThoughtLibrary({
       }),
     [go, view, search.theme, search.source],
   );
+  const openBoard: OpenBoard = useCallback(
+    (kind, id, node) => {
+      setMobileRight(false);
+      go({ tab: kind, board: id, node });
+    },
+    [go],
+  );
+  const boardNav = useMemo<BoardNav>(() => ({ openNote, onElement: setElementId }), [openNote]);
+  const activeBoard = tool ? pickBoard(ws.boards, tool, search.board ?? null) : null;
+  // Recent and Forgotten need to know when a board was opened. Skipped until the column exists.
+  const openedBoardId =
+    activeBoard && activeBoard.last_opened_at !== undefined ? activeBoard.id : null;
+  useEffect(() => {
+    if (!openedBoardId) return;
+    const at = new Date().toISOString();
+    const queryKey = ["design_moodboards"];
+    void (async () => {
+      // A board list already on its way would bring back the old date.
+      await qc.cancelQueries({ queryKey });
+      qc.setQueryData<DesignMoodboard[]>(queryKey, (rows) =>
+        rows?.map((b) => (b.id === openedBoardId ? { ...b, last_opened_at: at } : b)),
+      );
+      await markBoardOpened(openedBoardId, at);
+      await qc.invalidateQueries({ queryKey });
+    })();
+  }, [openedBoardId, qc]);
+  const activeElement =
+    useBoardElements(elementId ? activeBoard : null)?.find((e) => e.id === elementId) ?? null;
+  const captureLink =
+    activeBoard && ws.ready
+      ? {
+          label: activeElement
+            ? `${activeBoard.title} / ${activeElement.title}`
+            : activeBoard.title,
+          link: async (n: { id: string }) => {
+            await addLink({
+              note_id: n.id,
+              board_id: activeBoard.id,
+              element_id: activeElement?.id ?? null,
+            });
+            await refreshWorkspace();
+          },
+        }
+      : undefined;
   const stepHistory = (dir: -1 | 1) => {
     const h = hist.current;
     const pos = h.pos + dir;
@@ -217,14 +303,16 @@ export function ThoughtLibrary({
   const listKind: ListView = view === "inbox" || view === "archive" ? view : "all";
 
   const board =
-    tool && renderBoards
-      ? renderBoards({
+    tool && renderBoards ? (
+      <BoardNavProvider value={index ? boardNav : null}>
+        {renderBoards({
           kind: tool,
           boardId: search.board ?? null,
           nodeId: search.node ?? null,
           onSelectBoard: (id) => go({ tab: tool, board: id ?? undefined }),
-        })
-      : null;
+        })}
+      </BoardNavProvider>
+    ) : null;
 
   // The boards do not depend on the notes, so they stay usable when notes cannot load.
   if (error && renderBoards) {
@@ -269,14 +357,20 @@ export function ThoughtLibrary({
     );
   }
 
+  const allBoards = renderBoards ? ws.boards : [];
   const inboxCount = index.notes.filter((n) => isInboxNote(n, index)).length;
   const showLeft = !isMobile && leftOpen && !focusMode;
-  const showRight = !isMobile && !!note && rightOpen && !focusMode;
+  const hasPanel = !!note || !!activeBoard;
+  const panelOpen = note ? rightOpen : boardRightOpen;
+  const showRight = !isMobile && hasPanel && panelOpen && !focusMode;
   const h = hist.current;
 
   const leftPanel = (
     <LeftPanel
       index={index}
+      pinnedBoards={sortBoards(allBoards.filter((b) => b.pinned && !b.archived))}
+      boards={allBoards}
+      onOpenBoard={openBoard}
       view={view}
       tool={tool}
       tools={renderBoards ? TOOLS : []}
@@ -294,18 +388,23 @@ export function ThoughtLibrary({
     />
   );
 
-  const sidePanel = note ? (
+  const sidePanel = activeBoard ? (
+    <BoardNavProvider value={boardNav}>
+      <PanelHeader onLocalGraph={() => go({ view: "graph", focus: boardNode(activeBoard.id) })} />
+      <BoardSidePanel
+        key={activeBoard.id}
+        board={activeBoard}
+        index={index}
+        onOpenNote={(id) => {
+          setMobileRight(false);
+          openNote(id);
+        }}
+        onOpenBoard={openBoard}
+      />
+    </BoardNavProvider>
+  ) : note ? (
     <>
-      <div className="flex items-center justify-between border-b border-border px-4 py-2">
-        <span className="label-caps text-muted-foreground">Connections</span>
-        <button
-          type="button"
-          onClick={() => go({ view: "graph", focus: note.id })}
-          className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-        >
-          <Waypoints size={12} /> Local graph
-        </button>
-      </div>
+      <PanelHeader onLocalGraph={() => go({ view: "graph", focus: note.id })} />
       <NoteSidePanel
         note={note}
         index={index}
@@ -317,6 +416,7 @@ export function ThoughtLibrary({
           setMobileRight(false);
           go({ view: "sources", source: id });
         }}
+        onOpenBoard={renderBoards ? openBoard : undefined}
       />
     </>
   ) : null;
@@ -349,7 +449,8 @@ export function ThoughtLibrary({
       <GraphView
         index={index}
         onOpenNote={(id) => go({ view: "all", note: id })}
-        focusNoteId={search.focus ?? null}
+        onOpenBoard={renderBoards ? openBoard : undefined}
+        focus={search.focus ?? null}
       />
     );
   } else if (view === "themes") {
@@ -359,6 +460,8 @@ export function ThoughtLibrary({
         themeId={search.theme ?? null}
         onSelectTheme={(id) => go({ view: "themes", theme: id ?? undefined })}
         onOpenNote={(id) => go({ view: "themes", theme: search.theme, note: id })}
+        onOpenBoard={renderBoards ? openBoard : undefined}
+        onOpenSource={(id) => go({ view: "sources", source: id })}
         isMobile={isMobile}
       />
     );
@@ -371,6 +474,24 @@ export function ThoughtLibrary({
         onOpenNote={(id) => go({ view: "sources", source: search.source, note: id })}
         isMobile={isMobile}
       />
+    );
+  } else if (view === "recent" || view === "forgotten" || view === "progress") {
+    const list: RediscoverView = view;
+    main = (
+      <div className="mx-auto max-w-2xl px-4 sm:px-8 py-6">
+        <Rediscover
+          key={list}
+          view={list}
+          index={index}
+          ws={ws}
+          onOpenNote={openNote}
+          onOpenBoard={renderBoards ? openBoard : undefined}
+          onGraph={() => {
+            setGraphView(list);
+            go({ view: "graph" });
+          }}
+        />
+      </div>
     );
   } else {
     main = (
@@ -387,9 +508,10 @@ export function ThoughtLibrary({
         {view === "all" && (
           <section className="flex items-center justify-between">
             <h2 className="text-xl font-light">
-              All Notes{" "}
+              All Items{" "}
               <span className="text-sm text-muted-foreground">
-                {index.notes.filter((n) => !n.archived).length}
+                {index.notes.filter((n) => !n.archived).length +
+                  allBoards.filter((b) => !b.archived).length}
               </span>
             </h2>
             <button
@@ -431,6 +553,25 @@ export function ThoughtLibrary({
               }
             />
           </section>
+        )}
+        {(view === "all" || view === "archive") && (
+          <BoardSection
+            boards={filterBoards(
+              allBoards.filter((b) => !!b.archived === (view === "archive")),
+              filters,
+              ws,
+              index,
+            )}
+            onOpen={openBoard}
+            onRestore={
+              view === "archive"
+                ? (id) =>
+                    void updateBoard(id, { archived: false })
+                      .then(refreshWorkspace)
+                      .catch((e: unknown) => toast.error((e as Error).message))
+                : undefined
+            }
+          />
         )}
         {view === "all" && !isMobile && !index.notes.length && (
           <p className="text-sm text-muted-foreground">
@@ -492,6 +633,7 @@ export function ThoughtLibrary({
                 <span className="text-muted-foreground">
                   {" "}
                   / {TOOLS.find((t) => t.key === tool)?.label}
+                  {activeBoard && ` / ${activeBoard.title}`}
                 </span>
               )}
             </h1>
@@ -544,7 +686,7 @@ export function ThoughtLibrary({
               <Focus size={14} />
             </button>
           )}
-          {note &&
+          {hasPanel &&
             (isMobile ? (
               <button
                 type="button"
@@ -557,7 +699,9 @@ export function ThoughtLibrary({
             ) : (
               <button
                 type="button"
-                onClick={() => setRightOpen(!rightOpen)}
+                onClick={() =>
+                  note ? setRightOpen(!rightOpen) : setBoardRightOpen(!boardRightOpen)
+                }
                 className={iconBtn}
                 aria-label="Toggle right panel"
                 disabled={focusMode}
@@ -604,7 +748,7 @@ export function ThoughtLibrary({
           </Sheet>
           <Sheet open={mobileRight} onOpenChange={setMobileRight}>
             <SheetContent side="right" className="w-[90vw] max-w-sm p-0 overflow-y-auto">
-              <SheetTitle className="sr-only">Note connections</SheetTitle>
+              <SheetTitle className="sr-only">Connections</SheetTitle>
               {sidePanel}
             </SheetContent>
           </Sheet>
@@ -614,15 +758,86 @@ export function ThoughtLibrary({
       <Dialog open={captureOpen} onOpenChange={setCaptureOpen}>
         <DialogContent className="rounded-none max-w-lg">
           <DialogTitle className="label-caps font-normal">Quick Capture</DialogTitle>
-          <QuickCaptureBox autoFocus onSaved={() => setCaptureOpen(false)} />
+          <QuickCaptureBox autoFocus linkTo={captureLink} onSaved={() => setCaptureOpen(false)} />
         </DialogContent>
       </Dialog>
     </div>
   );
 }
 
+/** Text, theme and tag filters apply to boards too; note type and source filters leave them out. */
+function filterBoards(
+  boards: ReturnType<typeof useWorkspace>["boards"],
+  f: NoteFilters,
+  ws: ReturnType<typeof useWorkspace>,
+  index: ThoughtIndex,
+) {
+  if (f.type || f.sourceId) return [];
+  const q = f.q.trim().toLowerCase();
+  const themes = f.themeId ? themeDescendants(f.themeId, index.themes) : null;
+  return sortBoards(
+    boards.filter(
+      (b) =>
+        (!q || b.title.toLowerCase().includes(q)) &&
+        (!themes || ws.boardThemes.some((r) => r.board_id === b.id && themes.has(r.theme_id))) &&
+        (!f.tagId || ws.boardTags.some((r) => r.board_id === b.id && r.tag_id === f.tagId)),
+    ),
+  );
+}
+
+function PanelHeader({ onLocalGraph }: { onLocalGraph: () => void }) {
+  return (
+    <div className="flex items-center justify-between border-b border-border px-4 py-2">
+      <span className="label-caps text-muted-foreground">Connections</span>
+      <button
+        type="button"
+        onClick={onLocalGraph}
+        className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+      >
+        <Waypoints size={12} /> Local graph
+      </button>
+    </div>
+  );
+}
+
+function BoardSection({
+  boards,
+  onOpen,
+  onRestore,
+}: {
+  boards: ReturnType<typeof useWorkspace>["boards"];
+  onOpen: OpenBoard;
+  onRestore?: ((id: string) => void) | undefined;
+}) {
+  if (!boards.length) return null;
+  return (
+    <section>
+      <SectionTitle>Boards · {boards.length}</SectionTitle>
+      <BoardList
+        boards={boards}
+        onOpen={onOpen}
+        action={
+          onRestore &&
+          ((b) => (
+            <button
+              type="button"
+              onClick={() => onRestore(b.id)}
+              className="border border-border px-2 py-0.5 text-[10px] label-caps hover:bg-muted"
+            >
+              Restore
+            </button>
+          ))
+        }
+      />
+    </section>
+  );
+}
+
 function LeftPanel({
   index,
+  pinnedBoards,
+  boards,
+  onOpenBoard,
   view,
   tool,
   tools,
@@ -639,6 +854,9 @@ function LeftPanel({
   onNewNote,
 }: {
   index: ThoughtIndex;
+  pinnedBoards: ReturnType<typeof useWorkspace>["boards"];
+  boards: ReturnType<typeof useWorkspace>["boards"];
+  onOpenBoard: OpenBoard;
   view: LibraryView;
   tool: BoardKind | null;
   tools: typeof TOOLS;
@@ -655,7 +873,13 @@ function LeftPanel({
   onNewNote: () => void;
 }) {
   const pinned = index.notes.filter((n) => n.pinned && !n.archived);
-  const recent = recentNotes(index.notes, 6);
+  const recent = [
+    ...index.notes.map((n) => ({ at: n.last_opened_at, archived: n.archived, note: n })),
+    ...boards.map((b) => ({ at: b.last_opened_at, archived: b.archived, board: b })),
+  ]
+    .filter((x) => x.at && !x.archived)
+    .sort((a, b) => Date.parse(b.at!) - Date.parse(a.at!))
+    .slice(0, 6);
   const [showThemes, setShowThemes] = useState(true);
   return (
     <div className="p-3 space-y-5">
@@ -718,17 +942,24 @@ function LeftPanel({
         </section>
       )}
 
-      {pinned.length > 0 && (
+      {(pinned.length > 0 || pinnedBoards.length > 0) && (
         <section>
           <SectionTitle>Pinned</SectionTitle>
           <MiniList notes={pinned} activeId={noteId} onOpen={onOpenNote} />
+          <BoardList boards={pinnedBoards} onOpen={onOpenBoard} compact />
         </section>
       )}
 
       {recent.length > 0 && (
         <section>
           <SectionTitle>Recently opened</SectionTitle>
-          <MiniList notes={recent} activeId={noteId} onOpen={onOpenNote} />
+          {recent.map((x) =>
+            "note" in x ? (
+              <MiniList key={x.note.id} notes={[x.note]} activeId={noteId} onOpen={onOpenNote} />
+            ) : (
+              <BoardList key={x.board.id} boards={[x.board]} onOpen={onOpenBoard} compact />
+            ),
+          )}
         </section>
       )}
 

@@ -3,6 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { NotePicker, SectionTitle, TypeDot } from "./bits";
+import type { OpenBoard } from "@/components/boards/BoardList";
+import { NoteWorkspace } from "./NoteWorkspace";
 import { NoteLinkWithPreview } from "./MarkdownView";
 import { displayTitle, linkContext } from "@/lib/thoughts/links";
 import {
@@ -28,13 +30,14 @@ import {
 } from "@/lib/thoughts/data";
 
 interface Props {
+  onOpenBoard?: OpenBoard | undefined;
   note: ThoughtNote;
   index: ThoughtIndex;
   onOpenNote: (id: string) => void;
   onOpenSource: (id: string) => void;
 }
 
-export function NoteSidePanel({ note, index, onOpenNote, onOpenSource }: Props) {
+export function NoteSidePanel({ note, index, onOpenNote, onOpenSource, onOpenBoard }: Props) {
   const refresh = useRefreshThoughts();
   const patch = usePatchThoughts();
   const outgoing = index.outgoing.get(note.id) ?? [];
@@ -153,6 +156,8 @@ export function NoteSidePanel({ note, index, onOpenNote, onOpenSource }: Props) 
           ))}
         </ul>
       </section>
+
+      {onOpenBoard && <NoteWorkspace note={note} onOpenBoard={onOpenBoard} />}
 
       <section>
         <SectionTitle>Related notes</SectionTitle>

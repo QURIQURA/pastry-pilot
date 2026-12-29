@@ -291,7 +291,7 @@ Deno.serve(async (req: Request) => {
 
     // 2026-11-13 마인드맵 노드 ↔ 플래너 TASK. body.mindmap = { op, ... }
     // - get{ids}: TASK 상태 조회(원천은 플래너) / search{q}: 기존 TASK 검색(연결용)
-    // - create{board_id,node_id,title,due_date?,notes?}: "Mindmap — 보드명" 프로젝트 하위에 TASK 생성.
+    // - create{note_id | board_id,node_id?; title,due_date?,notes?}: "Mindmap — 보드명"(노트는 "Thought Library") 프로젝트 하위에 TASK 생성.
     //   같은 보드·노드·제목(link_url+title)이 이미 있으면 새로 만들지 않고 duplicate:true 로 기존 것을 돌려준다.
     // - complete{id,completed}: 완료 체크. 모든 조회·수정은 WANN 소유자(WANN_USER_ID)의 TASK로 한정한다.
     if (body.mindmap) {
@@ -360,14 +360,24 @@ Deno.serve(async (req: Request) => {
         const boardId = String(m.board_id ?? "");
         const nodeId = String(m.node_id ?? "");
         const title = String(m.title ?? "").trim();
-        if (!boardId || !nodeId || !title)
-          return json({ error: "board_id, node_id, title 필요" }, 400);
+        const noteId = String(m.note_id ?? "");
+        // 2026-12-29: 노트(note_id) 또는 보드 전체(node_id 없음)에서도 만들 수 있다.
+        if ((!noteId && !boardId) || !title)
+          return json({ error: "note_id 또는 board_id, 그리고 title 필요" }, 400);
         // 2026-11-13: 예전엔 pilot-mindmap://board/node 라는 가짜 스킴을 썼는데, 이건 실제로
         // 열리는 URL이 아니라서 Planner에서 클릭해도 원본으로 못 돌아갔다. 오더 링크 TASK가 이미
         // 쓰는 것과 같은 PILOT 앱 주소(Cloudflare, main 머지마다 자동 배포)로 실제 딥링크를 만든다(design-moodboard 라우트가
         // ?board=&node=&tab= 을 읽어 그 보드/탭을 열고 해당 노드·카드로 바로 이동).
-        const tabParam = m.prefix === "Value Matrix" ? "MATRIX" : "MIND";
-        const linkUrl = `https://shcs-pilot.oompaya.workers.dev/design-moodboard?board=${boardId}&node=${nodeId}&tab=${tabParam}`;
+        const prefix =
+          m.prefix === "Value Matrix" || m.prefix === "Moodboard" ? m.prefix : "Mindmap";
+        const tabParam =
+          prefix === "Value Matrix" ? "MATRIX" : prefix === "Moodboard" ? "MOOD" : "MIND";
+        const target = noteId
+          ? `note=${noteId}`
+          : nodeId
+            ? `board=${boardId}&node=${nodeId}&tab=${tabParam}`
+            : `board=${boardId}&tab=${tabParam}`;
+        const linkUrl = `https://shcs-pilot.oompaya.workers.dev/design-moodboard?${target}`;
         const { data: dup } = await wann
           .from("planner_tasks")
           .select(cols)
@@ -376,13 +386,15 @@ Deno.serve(async (req: Request) => {
           .ilike("title", title.replace(/[%_]/g, "\\$&"))
           .limit(1);
         if (dup && dup.length > 0) return json({ task: (await toRef(dup))[0], duplicate: true });
-        const { data: board } = await kora
-          .from("design_moodboards")
-          .select("title")
-          .eq("id", boardId)
-          .maybeSingle();
-        const prefix = m.prefix === "Value Matrix" ? "Value Matrix" : "Mindmap";
-        const projName = `${prefix} — ${board?.title ?? "보드"}`;
+        let projName = "Thought Library";
+        if (!noteId) {
+          const { data: board } = await kora
+            .from("design_moodboards")
+            .select("title")
+            .eq("id", boardId)
+            .maybeSingle();
+          projName = `${prefix} — ${board?.title ?? "보드"}`;
+        }
         let projectId: string | null = null;
         const { data: pj } = await wann
           .from("planner_multiple_tasks")

@@ -140,10 +140,13 @@ export function NotePicker({
  * Inbox to be organised later. Used in the Thought Library and on the Dashboard.
  */
 export function QuickCaptureBox({
+  linkTo,
   onSaved,
   autoFocus,
   compact,
 }: {
+  /** The board, node or card on screen: the new note can be linked to it straight away. */
+  linkTo?: { label: string; link: (note: ThoughtNote) => Promise<void> } | undefined;
   onSaved?: (note: ThoughtNote) => void;
   autoFocus?: boolean;
   compact?: boolean;
@@ -151,6 +154,7 @@ export function QuickCaptureBox({
   const qc = useQueryClient();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [withLink, setWithLink] = useState(true);
   const save = async () => {
     const content = text.trim();
     if (!content || busy) return;
@@ -158,11 +162,21 @@ export function QuickCaptureBox({
     try {
       const note = await createNote({ content });
       setText("");
+      let linked = false;
+      if (linkTo && withLink) {
+        try {
+          await linkTo.link(note);
+          linked = true;
+        } catch (err) {
+          // The note is safe in the Inbox; only the link failed.
+          toast.error(`Saved, but not linked: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
       await Promise.all([
         qc.invalidateQueries({ queryKey: THOUGHTS_KEY }),
         qc.invalidateQueries({ queryKey: LIST_KEY }),
       ]);
-      toast.success("Saved to Inbox");
+      toast.success(linked ? `Saved and linked to ${linkTo?.label}` : "Saved to Inbox");
       onSaved?.(note);
     } catch (err) {
       toast.error(`Could not save: ${err instanceof Error ? err.message : String(err)}`);
@@ -186,6 +200,17 @@ export function QuickCaptureBox({
         placeholder="What’s on your mind? No title or category needed."
         className="w-full resize-y border border-border bg-card px-3 py-2 text-sm leading-6 outline-none focus:border-foreground"
       />
+      {linkTo && (
+        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+          <input
+            type="checkbox"
+            className="accent-foreground"
+            checked={withLink}
+            onChange={(e) => setWithLink(e.target.checked)}
+          />
+          <span className="truncate">Link to “{linkTo.label}”</span>
+        </label>
+      )}
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] text-muted-foreground">Ctrl/⌘ + Enter to save</span>
         <button

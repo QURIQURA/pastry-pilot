@@ -759,6 +759,11 @@ export type Database = {
       }
       design_moodboards: {
         Row: {
+          archived: boolean;
+          content_version: number;
+          in_progress: boolean;
+          last_opened_at: string | null;
+          pinned: boolean;
           created_at: string
           id: string
           kind: string
@@ -769,6 +774,11 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          archived?: boolean;
+          content_version?: number;
+          in_progress?: boolean;
+          last_opened_at?: string | null;
+          pinned?: boolean;
           created_at?: string
           id?: string
           kind?: string
@@ -779,6 +789,11 @@ export type Database = {
           user_id?: string
         }
         Update: {
+          archived?: boolean;
+          content_version?: number;
+          in_progress?: boolean;
+          last_opened_at?: string | null;
+          pinned?: boolean;
           created_at?: string
           id?: string
           kind?: string
@@ -4156,6 +4171,99 @@ export type Database = {
           },
         ]
       }
+      workspace_links: {
+        Row: {
+          board_id: string | null;
+          created_at: string;
+          element_id: string | null;
+          id: string;
+          note_id: string | null;
+          task_id: string | null;
+          user_id: string;
+        };
+        Insert: {
+          board_id?: string | null;
+          created_at?: string;
+          element_id?: string | null;
+          id?: string;
+          note_id?: string | null;
+          task_id?: string | null;
+          user_id?: string;
+        };
+        Update: {
+          board_id?: string | null;
+          created_at?: string;
+          element_id?: string | null;
+          id?: string;
+          note_id?: string | null;
+          task_id?: string | null;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
+      design_board_themes: {
+        Row: {
+          board_id: string;
+          created_at: string;
+          theme_id: string;
+          user_id: string;
+        };
+        Insert: {
+          board_id: string;
+          created_at?: string;
+          theme_id: string;
+          user_id?: string;
+        };
+        Update: {
+          board_id?: string;
+          created_at?: string;
+          theme_id?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
+      design_board_tags: {
+        Row: {
+          board_id: string;
+          created_at: string;
+          tag_id: string;
+          user_id: string;
+        };
+        Insert: {
+          board_id: string;
+          created_at?: string;
+          tag_id: string;
+          user_id?: string;
+        };
+        Update: {
+          board_id?: string;
+          created_at?: string;
+          tag_id?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
+      thought_source_themes: {
+        Row: {
+          created_at: string;
+          source_id: string;
+          theme_id: string;
+          user_id: string;
+        };
+        Insert: {
+          created_at?: string;
+          source_id: string;
+          theme_id: string;
+          user_id?: string;
+        };
+        Update: {
+          created_at?: string;
+          source_id?: string;
+          theme_id?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
       thought_note_links: {
         Row: { id: string; user_id: string; source_note_id: string; target_note_id: string; relationship_type: string | null; description: string; in_content: boolean; created_at: string; updated_at: string }
         Insert: { id?: string; user_id?: string; source_note_id: string; target_note_id: string; relationship_type?: string | null; description?: string; in_content?: boolean; created_at?: string; updated_at?: string }
@@ -4181,9 +4289,9 @@ export type Database = {
         Relationships: []
       }
       thought_notes: {
-        Row: { id: string; user_id: string; title: string; content: string; excerpt: string; note_type: string | null; pinned: boolean; archived: boolean; last_opened_at: string | null; created_at: string; updated_at: string }
-        Insert: { id?: string; user_id?: string; title?: string; content?: string; note_type?: string | null; pinned?: boolean; archived?: boolean; last_opened_at?: string | null; created_at?: string; updated_at?: string }
-        Update: { id?: string; user_id?: string; title?: string; content?: string; note_type?: string | null; pinned?: boolean; archived?: boolean; last_opened_at?: string | null; created_at?: string; updated_at?: string }
+        Row: { id: string; user_id: string; title: string; content: string; excerpt: string; note_type: string | null; pinned: boolean; archived: boolean; in_progress: boolean; last_opened_at: string | null; created_at: string; updated_at: string }
+        Insert: { id?: string; user_id?: string; title?: string; content?: string; note_type?: string | null; pinned?: boolean; archived?: boolean; in_progress?: boolean; last_opened_at?: string | null; created_at?: string; updated_at?: string }
+        Update: { id?: string; user_id?: string; title?: string; content?: string; note_type?: string | null; pinned?: boolean; archived?: boolean; in_progress?: boolean; last_opened_at?: string | null; created_at?: string; updated_at?: string }
         Relationships: []
       }
       thought_sources: {

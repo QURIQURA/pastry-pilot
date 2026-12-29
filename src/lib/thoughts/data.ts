@@ -9,7 +9,10 @@ type Tables = Database["public"]["Tables"];
 /** Full note row (content included). Loaded only for the open note. */
 export type ThoughtNoteFull = Tables["thought_notes"]["Row"];
 /** Note metadata kept in the always-loaded index: no full content, only a short excerpt. */
-export type ThoughtNote = Omit<ThoughtNoteFull, "content">;
+export type ThoughtNote = Omit<ThoughtNoteFull, "content" | "in_progress"> & {
+  /** Missing until the database has the column (the app can be live before the migration). */
+  in_progress?: boolean;
+};
 export const NOTE_META_COLS =
   "id,user_id,title,excerpt,note_type,pinned,archived,last_opened_at,created_at,updated_at";
 export function toMeta(row: ThoughtNoteFull | ThoughtNote): ThoughtNote {
@@ -71,6 +74,17 @@ export const SOURCE_TYPES = [
   { key: "other", label: "Other" },
 ] as const;
 
+/** Undefined column: the migration that adds it has not run yet. */
+const NO_COLUMN = "42703";
+async function fetchNoteMeta(): Promise<ThoughtNote[]> {
+  const read = (cols: string) =>
+    supabase.from("thought_notes").select(cols).order("updated_at", { ascending: false });
+  let { data, error } = await read(`${NOTE_META_COLS},in_progress`);
+  if (error?.code === NO_COLUMN) ({ data, error } = await read(NOTE_META_COLS));
+  if (error) throw error;
+  return (data ?? []) as unknown as ThoughtNote[];
+}
+
 export interface ThoughtData {
   notes: ThoughtNote[];
   themes: ThoughtTheme[];
@@ -93,12 +107,7 @@ async function all<T>(p: PromiseLike<{ data: T[] | null; error: unknown }>): Pro
 export async function fetchThoughtData(): Promise<ThoughtData> {
   const [notes, themes, noteThemes, tags, noteTags, links, sources, noteSources] =
     await Promise.all([
-      all(
-        supabase
-          .from("thought_notes")
-          .select(NOTE_META_COLS)
-          .order("updated_at", { ascending: false }),
-      ),
+      fetchNoteMeta(),
       all(supabase.from("thought_themes").select("*").order("sort_order").order("name")),
       all(supabase.from("thought_note_themes").select("*")),
       all(supabase.from("thought_tags").select("*").order("name")),
@@ -210,7 +219,7 @@ export async function updateNote(
   patch: Partial<
     Pick<
       ThoughtNoteFull,
-      "title" | "content" | "note_type" | "pinned" | "archived" | "last_opened_at"
+      "title" | "content" | "note_type" | "pinned" | "archived" | "last_opened_at" | "in_progress"
     >
   >,
 ) {
@@ -571,15 +580,6 @@ export function useSignedImage(path: string | null | undefined) {
     enabled: !!path,
     staleTime: 45 * 60 * 1000,
   });
-}
-
-/* ---------------- recently opened / history (local) ---------------- */
-
-export function recentNotes(notes: ThoughtNote[], limit = 8) {
-  return notes
-    .filter((n) => n.last_opened_at && !n.archived)
-    .sort((a, b) => (b.last_opened_at ?? "").localeCompare(a.last_opened_at ?? ""))
-    .slice(0, limit);
 }
 
 /** Inbox = captured but not yet organised: no note type and no theme. */

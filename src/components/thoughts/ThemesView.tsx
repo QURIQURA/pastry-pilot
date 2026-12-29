@@ -14,6 +14,21 @@ import {
 import { GraphView } from "./GraphView";
 import { NotePicker, SectionTitle, TypeDot } from "./bits";
 import { NoteLinkWithPreview } from "./MarkdownView";
+import { BoardList, type OpenBoard } from "@/components/boards/BoardList";
+import { TaskLinks } from "@/components/boards/TaskLinks";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  BOARD_KINDS,
+  boardTaskIds,
+  boardsOfThemes,
+  createBoard,
+  setBoardTheme,
+  setSourceTheme,
+  sortBoards,
+  useRefreshWorkspace,
+  useWorkspace,
+  type BoardKind,
+} from "@/lib/boards/workspace";
 import { displayTitle } from "@/lib/thoughts/links";
 import {
   addNoteTheme,
@@ -47,13 +62,14 @@ export function ThemeTree({
     }
     return m;
   }, [index]);
+  const ws = useWorkspace();
   const count = (id: string) => {
     const ids = themeDescendants(id, index.themes);
     const notes = new Set<string>();
     for (const tid of ids)
       for (const n of index.notesOfTheme.get(tid) ?? [])
         if (!index.noteById.get(n)?.archived) notes.add(n);
-    return notes.size;
+    return notes.size + boardsOfThemes(ws, ids).length;
   };
   const render = (parent: string | null, depth: number, seen: Set<string>): React.ReactNode =>
     (children.get(parent) ?? []).map((t) => {
@@ -83,12 +99,16 @@ export function ThemesView({
   themeId,
   onSelectTheme,
   onOpenNote,
+  onOpenBoard,
+  onOpenSource,
   isMobile,
 }: {
   index: ThoughtIndex;
   themeId: string | null;
   onSelectTheme: (id: string | null) => void;
   onOpenNote: (id: string) => void;
+  onOpenBoard?: OpenBoard | undefined;
+  onOpenSource: (id: string) => void;
   isMobile: boolean;
 }) {
   const refresh = useRefreshThoughts();
@@ -164,6 +184,8 @@ export function ThemesView({
           theme={theme}
           index={index}
           onOpenNote={onOpenNote}
+          onOpenBoard={onOpenBoard}
+          onOpenSource={onOpenSource}
           onSelectTheme={onSelectTheme}
           onAddSub={(n) => void add(n, theme.id)}
         />
@@ -176,12 +198,16 @@ function ThemeDetail({
   theme,
   index,
   onOpenNote,
+  onOpenBoard,
+  onOpenSource,
   onSelectTheme,
   onAddSub,
 }: {
   theme: ThoughtTheme;
   index: ThoughtIndex;
   onOpenNote: (id: string) => void;
+  onOpenBoard?: OpenBoard | undefined;
+  onOpenSource: (id: string) => void;
   onSelectTheme: (id: string | null) => void;
   onAddSub: (name: string) => void;
 }) {
@@ -429,10 +455,28 @@ function ThemeDetail({
         </ul>
       </section>
 
+      {onOpenBoard && (
+        <ThemeWorkspace
+          themeId={theme.id}
+          scope={includeSub ? descendants : new Set([theme.id])}
+          noteIds={notes.map((n) => n.id)}
+          index={index}
+          onOpenBoard={onOpenBoard}
+          onOpenSource={onOpenSource}
+        />
+      )}
+
       <section>
         <SectionTitle>Theme graph</SectionTitle>
-        <div className="border border-border h-[420px]">
-          <GraphView index={index} themeId={theme.id} onOpenNote={onOpenNote} compact />
+        <div className="border border-border h-[480px]">
+          <GraphView
+            key={theme.id}
+            index={index}
+            themeId={theme.id}
+            onOpenNote={onOpenNote}
+            onOpenBoard={onOpenBoard}
+            compact
+          />
         </div>
       </section>
 
@@ -441,8 +485,8 @@ function ThemeDetail({
           <AlertDialogHeader>
             <AlertDialogTitle>Delete theme “{theme.name}”?</AlertDialogTitle>
             <AlertDialogDescription>
-              Notes are kept; they are only removed from this theme. Subthemes move to the top
-              level.
+              Notes and boards are kept; they are only removed from this theme. Subthemes move to
+              the top level.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -465,5 +509,240 @@ function ThemeDetail({
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  );
+}
+
+/** Boards, sources and Planner tasks of a theme. Items stay where they are; a theme only groups them. */
+function ThemeWorkspace({
+  themeId,
+  scope,
+  noteIds,
+  index,
+  onOpenBoard,
+  onOpenSource,
+}: {
+  themeId: string;
+  scope: Set<string>;
+  noteIds: string[];
+  index: ThoughtIndex;
+  onOpenBoard: OpenBoard;
+  onOpenSource: (id: string) => void;
+}) {
+  const ws = useWorkspace();
+  const refresh = useRefreshWorkspace();
+  if (!ws.ready) return null;
+  const run = async (fn: () => Promise<unknown>) => {
+    try {
+      await fn();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+    await refresh();
+  };
+  const boards = boardsOfThemes(ws, scope);
+  const direct = new Set(
+    ws.boardThemes.filter((r) => r.theme_id === themeId).map((r) => r.board_id),
+  );
+  const notes = new Set(noteIds);
+  const viaNotes = new Set(
+    index.noteSources.filter((r) => notes.has(r.note_id)).map((r) => r.source_id),
+  );
+  const directSources = new Set(
+    ws.sourceThemes.filter((r) => scope.has(r.theme_id)).map((r) => r.source_id),
+  );
+  const ownSources = new Set(
+    ws.sourceThemes.filter((r) => r.theme_id === themeId).map((r) => r.source_id),
+  );
+  const sources = index.sources.filter((s) => viaNotes.has(s.id) || directSources.has(s.id));
+  const taskIds = [
+    ...new Set([
+      ...ws.links
+        .filter((l) => l.task_id && l.note_id && notes.has(l.note_id))
+        .map((l) => l.task_id!),
+      ...boards.flatMap((b) => {
+        const t = boardTaskIds(b, ws.links);
+        return [...t.whole, ...t.inside];
+      }),
+    ]),
+  ];
+  const remove = (onClick: () => void) => (
+    <button
+      type="button"
+      onClick={onClick}
+      className="text-[10px] label-caps text-muted-foreground opacity-0 hover:text-foreground focus:opacity-100 group-hover:opacity-100"
+    >
+      Remove
+    </button>
+  );
+  const newBoard = (kind: BoardKind, title: string) =>
+    run(async () => {
+      const b = await createBoard(kind, title);
+      await setBoardTheme(b.id, themeId, true);
+      onOpenBoard(kind, b.id);
+    });
+
+  return (
+    <>
+      <section>
+        <SectionTitle
+          action={
+            <AddPicker
+              label="Add board"
+              options={sortBoards(ws.boards.filter((b) => !b.archived && !direct.has(b.id))).map(
+                (b) => ({ id: b.id, title: b.title }),
+              )}
+              onPick={(id) => void run(() => setBoardTheme(id, themeId, true))}
+              create={BOARD_KINDS.map((k) => ({
+                label: `+ New ${k.label}`,
+                run: (q) => void newBoard(k.key, q || `New ${k.label}`),
+              }))}
+            />
+          }
+        >
+          Boards · {boards.length}
+        </SectionTitle>
+        {boards.length ? (
+          <BoardList
+            boards={boards}
+            onOpen={onOpenBoard}
+            action={(b) =>
+              direct.has(b.id) ? (
+                remove(() => void run(() => setBoardTheme(b.id, themeId, false)))
+              ) : (
+                <span className="text-[10px] text-muted-foreground">subtheme</span>
+              )
+            }
+          />
+        ) : (
+          <p className="text-xs text-muted-foreground">No boards in this theme yet.</p>
+        )}
+      </section>
+
+      <section>
+        <SectionTitle
+          action={
+            <AddPicker
+              label="Add source"
+              options={index.sources
+                .filter((s) => !ownSources.has(s.id))
+                .map((s) => ({ id: s.id, title: s.title }))}
+              onPick={(id) => void run(() => setSourceTheme(id, themeId, true))}
+            />
+          }
+        >
+          Sources · {sources.length}
+        </SectionTitle>
+        {!sources.length && (
+          <p className="text-xs text-muted-foreground">
+            Sources added here, or cited by notes in this theme.
+          </p>
+        )}
+        <ul>
+          {sources.map((s) => (
+            <li key={s.id} className="group flex items-center gap-2 py-1">
+              <button
+                type="button"
+                onClick={() => onOpenSource(s.id)}
+                className="min-w-0 flex-1 truncate text-left text-sm hover:underline"
+              >
+                {s.title}
+                {s.creator && <span className="text-muted-foreground"> — {s.creator}</span>}
+              </button>
+              {ownSources.has(s.id) ? (
+                remove(() => void run(() => setSourceTheme(s.id, themeId, false)))
+              ) : (
+                <span className="text-[10px] text-muted-foreground">
+                  {viaNotes.has(s.id) ? "from a note" : "subtheme"}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section>
+        <SectionTitle>Linked tasks · {taskIds.length}</SectionTitle>
+        {taskIds.length ? (
+          <TaskLinks ids={taskIds} readOnly />
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            Planner tasks linked to the notes and boards above.
+          </p>
+        )}
+      </section>
+    </>
+  );
+}
+
+function AddPicker({
+  label,
+  options,
+  onPick,
+  create = [],
+}: {
+  label: string;
+  options: { id: string; title: string }[];
+  onPick: (id: string) => void;
+  create?: { label: string; run: (query: string) => void }[];
+}) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const close = () => {
+    setOpen(false);
+    setQ("");
+  };
+  const row = "block w-full truncate px-3 py-1.5 text-left text-sm hover:bg-muted";
+  const shown = options.filter((o) => o.title.toLowerCase().includes(q.trim().toLowerCase()));
+  return (
+    <Popover open={open} onOpenChange={(o) => (o ? setOpen(true) : close())}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+        >
+          <Plus size={12} /> {label}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="w-72 p-0 rounded-none" align="end">
+        <input
+          autoFocus
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder={create.length ? "Find, or type a title for a new one…" : "Find…"}
+          className="w-full border-b border-border bg-transparent px-3 py-2 text-sm outline-none"
+        />
+        <div className="max-h-64 overflow-y-auto py-1">
+          {shown.slice(0, 50).map((o) => (
+            <button
+              key={o.id}
+              type="button"
+              className={row}
+              onClick={() => {
+                onPick(o.id);
+                close();
+              }}
+            >
+              {o.title}
+            </button>
+          ))}
+          {!shown.length && !create.length && (
+            <p className="px-3 py-2 text-xs text-muted-foreground">Nothing found.</p>
+          )}
+          {create.map((c) => (
+            <button
+              key={c.label}
+              type="button"
+              className={`${row} text-muted-foreground`}
+              onClick={() => {
+                c.run(q.trim());
+                close();
+              }}
+            >
+              {c.label}
+            </button>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }

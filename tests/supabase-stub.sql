@@ -173,3 +173,14 @@ alter table storage.objects enable row level security;
 grant select, insert, update, delete on storage.objects to anon, authenticated;
 create or replace function storage.foldername(name text) returns text[] language sql immutable as
   $$ select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1] $$;
+-- Existing board table (created outside supabase/migrations' automated range).
+create table if not exists public.design_moodboards(
+  id uuid primary key default gen_random_uuid(), user_id uuid not null, title text not null default 'Untitled',
+  kind text not null default 'MOOD', mindmap jsonb not null default '{}'::jsonb, matrix jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(), updated_at timestamptz not null default now()
+);
+alter table public.design_moodboards enable row level security;
+drop policy if exists "own rows" on public.design_moodboards;
+create policy "own rows" on public.design_moodboards for all to authenticated
+  using (auth.uid() = user_id) with check (auth.uid() = user_id);
+grant select, insert, update, delete on public.design_moodboards to authenticated;
