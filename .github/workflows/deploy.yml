@@ -33,6 +33,13 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
 
+      # 2026-12-29: 이름 규칙(묶음-앱)에 맞춰 새 주소는 shcs-pilot. 예전 주소 quriqura-kora-pilot은
+      # Planner 작업 링크 등이 아직 가리키고 있어서, 링크를 옮길 때까지 같은 빌드를 함께 배포한다.
+      - run: bunx wrangler deploy --config .output/server/wrangler.json --name shcs-pilot
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
       - run: bunx wrangler deploy --config .output/server/wrangler.json --name quriqura-kora-pilot
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
