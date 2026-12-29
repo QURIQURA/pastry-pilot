@@ -254,7 +254,11 @@ export function MarkdownEditor({
     if (le === -1) le = v.length;
     const block = v.slice(ls, le).split("\n").map(fn).join("\n");
     const next = v.slice(0, ls) + block + v.slice(le);
-    apply(next, ls, ls + block.length);
+    // With no text selected, keep a plain cursor: a selected line would be erased by typing.
+    if (s === e) {
+      const caret = Math.max(ls, ls + block.length - (le - s));
+      apply(next, caret);
+    } else apply(next, ls, ls + block.length);
   };
 
   const togglePrefix = (prefix: string) => {
