@@ -1,4 +1,4 @@
--- Undo 20261229030000_workspace_links.sql. Deletes every note/board/task link, board Theme and Tag,
+-- Undo 20261229040000_workspace_links.sql. Deletes every note/board/task link, board Theme and Tag,
 -- and the archive, pin and progress flags. Notes, boards and tasks stay. Needs the owner's approval.
 drop table if exists public.workspace_links, public.design_board_themes, public.design_board_tags,
   public.thought_source_themes;

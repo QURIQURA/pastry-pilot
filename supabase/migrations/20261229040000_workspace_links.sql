@@ -2,7 +2,7 @@
 -- Themes and Tags; board archive; protection against two windows overwriting one board.
 -- Spec: docs/CONNECTED_WORKSPACE.md. The other app has the same migration with its own access rule.
 -- Additive only: no existing row, JSON or Storage path is changed.
--- Undo: supabase/rollback/20261229030000_workspace_links_down.sql
+-- Undo: supabase/rollback/20261229040000_workspace_links_down.sql
 
 -- Boards: new columns only.
 alter table public.design_moodboards add column if not exists pinned boolean not null default false;

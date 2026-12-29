@@ -377,7 +377,7 @@ Deno.serve(async (req: Request) => {
           : nodeId
             ? `board=${boardId}&node=${nodeId}&tab=${tabParam}`
             : `board=${boardId}&tab=${tabParam}`;
-        const linkUrl = `https://quriqura-kora-pilot.oompaya.workers.dev/design-moodboard?${target}`;
+        const linkUrl = `https://shcs-pilot.oompaya.workers.dev/design-moodboard?${target}`;
         const { data: dup } = await wann
           .from("planner_tasks")
           .select(cols)
