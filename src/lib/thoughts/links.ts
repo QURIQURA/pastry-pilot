@@ -213,3 +213,10 @@ export function linkTargetAt(text: string, pos: number): string | null {
   }
   return null;
 }
+
+/** Storage paths of the images used in a note's text. */
+export function noteImagePaths(content: string): string[] {
+  return [
+    ...new Set([...content.matchAll(/!\[[^\]]*\]\(thought-image:([^)\s]+)\)/g)].map((m) => m[1]!)),
+  ];
+}

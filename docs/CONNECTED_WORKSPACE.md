@@ -32,6 +32,8 @@ Thought Library가 상위 작업 환경이고 Moodboard, Mindmap, Value Matrix�
 | 보드 | `design_moodboards`, `design_moodboard_items` | 있음 | Phase 2에서 추가(이미지는 비공개 버킷 `design-board-images`) |
 | 연결 | `workspace_links` | Phase 3 | Phase 3 |
 | 보드의 Theme, Tag | `design_board_themes`, `design_board_tags` | Phase 3 | Phase 3 |
+| 자료의 Theme | `thought_source_themes` | Phase 3 | Phase 3 |
+| 보드 상태 | `design_moodboards`의 `pinned`, `archived`, `in_progress`, `last_opened_at`, `content_version` | Phase 3 | Phase 3 |
 
 ### 연결의 단일 원본
 
@@ -39,7 +41,9 @@ Thought Library가 상위 작업 환경이고 Moodboard, Mindmap, Value Matrix�
 - 노드나 카드와 작업: 기존 보드 JSON의 `meta.taskIds`만 사용한다. 새 테이블로 옮기지 않는다.
 - 노트와 보드(노드, 카드, 아이템 포함), 노트와 작업, 보드 전체와 작업: `workspace_links`.
 - `workspace_links`는 `note_id`, `board_id`, `task_id`를 따로 두고 노트와 보드에는 `(id, user_id)` 복합 외래키를 건다. 다른 소유자의 자료는 연결할 수 없고, 연결을 지워도 원본은 남는다.
-- 보드 안의 세부 요소는 JSON의 기존 ID(`element_id`)로 가리킨다. 요소가 사라지면 연결은 보드 수준으로 표시한다.
+- 보드 안의 세부 요소는 JSON의 기존 ID(`element_id`)로 가리킨다. 요소가 사라지면 연결은 남겨 두고 "보드에서 지워짐"으로 표시한다. 실행 취소로 요소가 돌아오면 연결도 다시 보인다.
+- 같은 연결을 두 번 만들어도 한 줄만 남는다. 연결 해제는 연결 줄만 지운다.
+- Moodboard에 놓은 노트 이미지는 `thought-image:<경로>`로 원본을 가리킨다. 파일을 복사하지 않으므로 PILOT의 공개 버킷에 올라가지 않는다. 배경 제거는 새 파일을 만들기 때문에 이 이미지에는 제공하지 않는다
 - 화면의 제목은 항상 원본에서 읽으므로 제목을 바꿔도 연결이 유지된다.
 
 ### 진행 상태와 잊은 생각
@@ -52,6 +56,8 @@ Thought Library가 상위 작업 환경이고 Moodboard, Mindmap, Value Matrix�
 
 - 딥링크 `/design-moodboard?board=&node=&tab=`. Planner 작업에 저장된 주소이므로 바꾸지 않는다. `tab`이 없으면 Moodboard다.
 - `sync-work-session-to-planner`의 `mindmap` 동작(get, search, create, complete)과 중복 생성 방지 규칙(링크 주소와 제목).
+- 보드 전체에서 만든 작업은 `?board=&tab=`, 노트에서 만든 작업은 `?note=`로 돌아온다.
+- Mindmap과 Value Matrix는 불러온 `content_version`이 그대로일 때만 저장한다. 다르면 저장을 멈추고 사용자가 어느 쪽을 남길지 고른다.
 - 노트의 `[[uuid]]` 저장 형식, 빠른 기록 단축키 Ctrl/⌘+Shift+K.
 - 보드 JSON의 모르는 필드는 지우지 않는다.
 
@@ -78,19 +84,19 @@ Thought Library가 상위 작업 환경이고 Moodboard, Mindmap, Value Matrix�
 | 위험 | 대응 |
 |---|---|
 | 기존 Mindmap과 Value Matrix는 열기만 해도 전체 JSON을 다시 저장했고, 수정 직후 화면을 옮기면 마지막 수정이 빠질 수 있었다. | 고쳤다(`use-autosave.ts`). 내용이 바뀐 때만 저장하고 화면을 떠날 때 남은 수정을 저장한다. |
-| 같은 보드를 두 창에서 고치면 나중 저장이 앞 저장을 덮는다. | Phase 3에서 다른 창의 변경을 감지하도록 고친다. |
-| 보드 삭제는 안의 내용까지 바로 지운다. | Phase 3에서 보드에도 Archive를 추가한다. |
+| 같은 보드를 두 창에서 고치면 나중 저장이 앞 저장을 덮는다. | 고쳤다(`save.ts`, `content_version`). Moodboard는 아이템마다 따로 저장하므로 해당하지 않는다. |
+| 보드 삭제는 안의 내용까지 바로 지운다. | 보드에 Archive와 복원을 추가했다. DELETE는 확인을 거친 뒤에만 지운다. |
 | PILOT 보드 이미지는 공개 버킷에 있다. | 기존 경로는 보존한다. WANN 보드 이미지는 처음부터 비공개 버킷을 쓴다. |
-| PILOT은 main에 합치면 앱이 바로 배포되고 DB 변경은 별도 승인을 기다린다. | 노트 테이블이 없어도 보드는 계속 열리도록 했다. |
+| PILOT은 main에 합치면 앱이 바로 배포되고 DB 변경은 별도 승인을 기다린다. | 새 테이블이나 컬럼이 없어도 노트와 보드는 계속 열리고 연결 기능만 숨겨진다. |
 
 ## 7. 단계와 상태
 
 | 단계 | 내용 | 상태 |
 |---|---|---|
 | 0 | 코드와 DB 조사, 명세 | 완료 |
-| 1 | PILOT에 Thought Library | 구현. 운영 배포 전 |
-| 2 | WANN에 보드 3종, 공유 파일 일치 | 구현. Phase 1과 함께 배포 예정 |
-| 3 | 양방향 연결, Theme에 모든 자료 소속 | 예정 |
+| 1 | PILOT에 Thought Library | 운영 중(2026-12-29) |
+| 2 | WANN에 보드 3종, 공유 파일 일치 | 운영 중(2026-12-29) |
+| 3 | 양방향 연결, Theme에 모든 자료 소속, 동시 편집 보호 | 구현. 운영 배포 전 |
 | 4 | 통합 Graph View | 예정 |
 | 5 | 두 앱 비교 테스트와 회귀 테스트 | 예정 |
 | 6 | 배포와 운영 확인 | 예정 |
@@ -106,8 +112,15 @@ Thought Library가 상위 작업 환경이고 Moodboard, Mindmap, Value Matrix�
 | 보드 딥링크 3종, 뒤로 가기 | 모의 데이터로 통과 | 모의 데이터로 통과 |
 | 보드를 열어도 노드와 선이 그대로 | 모의 데이터로 통과 | 모의 데이터로 통과 |
 | 보드를 열기만 하면 저장하지 않음, 수정 직후 나가도 저장됨 | 열기만 확인 | 모의 데이터로 통과 |
-| 노드에서 Planner 작업 생성과 되돌아오는 링크 | 배포 후 | 모의 데이터로 통과 |
+| 노드에서 Planner 작업 생성과 되돌아오는 링크 | 서버 함수는 배포 후 확인 | 모의 데이터로 통과 |
 | 다른 소유자의 읽기, 연결, 업로드 차단 | 임시 DB로 통과 | 임시 DB로 통과(보드) |
 | 한글과 영어 부분 검색 | 임시 DB로 통과 | 기존 기능 |
 | 390px 모바일에서 가로 넘침 없음 | 모의 데이터로 통과 | 모의 데이터로 통과 |
+| 노트를 새 노드, 기존 카드, 아이템에 연결하고 양쪽에서 이동 | 모의 데이터로 통과 | 모의 데이터로 통과 |
+| 노드 아이디어를 새 노트로 만들고 바뀐 제목이 노드에 보임 | 모의 데이터로 통과 | 모의 데이터로 통과 |
+| 노트 이미지를 복사 없이 Moodboard에 놓음 | 모의 데이터로 통과 | 모의 데이터로 통과 |
+| 보드와 노트에 작업 연결, 중복 없음, 해제해도 작업 유지 | 모의 데이터로 통과 | 모의 데이터로 통과 |
+| Theme에 보드, 자료, 작업 표시. 보드 보관과 복원 | 모의 데이터로 통과 | 모의 데이터로 통과 |
+| 두 창에서 같은 보드를 고쳐도 앞의 저장이 남음 | 모의 데이터로 통과 | 모의 데이터로 통과 |
+| 새 테이블이 없을 때 노트와 보드가 열림 | 모의 데이터로 통과 | 같은 코드 |
 | 운영 환경 확인 | 배포 후 | 배포 후 |

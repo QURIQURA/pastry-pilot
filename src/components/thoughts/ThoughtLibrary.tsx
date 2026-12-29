@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -26,6 +26,19 @@ import { toast } from "sonner";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { BoardNavProvider, type BoardNav } from "@/components/boards/LinkedNotes";
+import { BoardList, type OpenBoard } from "@/components/boards/BoardList";
+import { BoardSidePanel } from "@/components/boards/BoardSidePanel";
+import {
+  addLink,
+  pickBoard,
+  sortBoards,
+  updateBoard,
+  useBoardElements,
+  useRefreshWorkspace,
+  useWorkspace,
+  type BoardKind,
+} from "@/lib/boards/workspace";
 import { NoteEditor } from "./NoteEditor";
 import { NoteSidePanel } from "./NoteSidePanel";
 import { GraphView } from "./GraphView";
@@ -50,6 +63,7 @@ import {
   isInboxNote,
   markOpened,
   recentNotes,
+  themeDescendants,
   usePatchThoughts,
   useThoughtIndex,
   type ThoughtIndex,
@@ -69,7 +83,6 @@ export interface LibrarySearch {
   node?: string | undefined;
 }
 
-export type BoardKind = "MOOD" | "MIND" | "MATRIX";
 export interface BoardToolProps {
   kind: BoardKind;
   boardId: string | null;
@@ -85,7 +98,7 @@ const TOOLS: { key: BoardKind; label: string; icon: typeof Inbox }[] = [
 
 const NAV: { key: LibraryView; label: string; icon: typeof Inbox }[] = [
   { key: "inbox", label: "Inbox", icon: Inbox },
-  { key: "all", label: "All Notes", icon: NotebookText },
+  { key: "all", label: "All Items", icon: NotebookText },
   { key: "themes", label: "Themes", icon: Shapes },
   { key: "graph", label: "Graph View", icon: Network },
   { key: "sources", label: "Sources", icon: BookMarked },
@@ -125,6 +138,14 @@ export function ThoughtLibrary({
 
   const [leftOpen, setLeftOpen] = usePersistentFlag("thoughts.leftOpen", true);
   const [rightOpen, setRightOpen] = usePersistentFlag("thoughts.rightOpen", true);
+  // Boards need the width, so their panel starts closed unless the screen is very wide.
+  const [boardRightOpen, setBoardRightOpen] = usePersistentFlag(
+    "thoughts.boardRightOpen",
+    typeof window !== "undefined" && window.innerWidth >= 1800,
+  );
+  const [elementId, setElementId] = useState<string | null>(null);
+  const ws = useWorkspace();
+  const refreshWorkspace = useRefreshWorkspace();
   const [focusMode, setFocusMode] = useState(false);
   const [mobileLeft, setMobileLeft] = useState(false);
   const [mobileRight, setMobileRight] = useState(false);
@@ -174,6 +195,33 @@ export function ThoughtLibrary({
       }),
     [go, view, search.theme, search.source],
   );
+  const openBoard: OpenBoard = useCallback(
+    (kind, id, node) => {
+      setMobileRight(false);
+      go({ tab: kind, board: id, node });
+    },
+    [go],
+  );
+  const boardNav = useMemo<BoardNav>(() => ({ openNote, onElement: setElementId }), [openNote]);
+  const activeBoard = tool ? pickBoard(ws.boards, tool, search.board ?? null) : null;
+  const activeElement =
+    useBoardElements(elementId ? activeBoard : null)?.find((e) => e.id === elementId) ?? null;
+  const captureLink =
+    activeBoard && ws.ready
+      ? {
+          label: activeElement
+            ? `${activeBoard.title} / ${activeElement.title}`
+            : activeBoard.title,
+          link: async (n: { id: string }) => {
+            await addLink({
+              note_id: n.id,
+              board_id: activeBoard.id,
+              element_id: activeElement?.id ?? null,
+            });
+            await refreshWorkspace();
+          },
+        }
+      : undefined;
   const stepHistory = (dir: -1 | 1) => {
     const h = hist.current;
     const pos = h.pos + dir;
@@ -217,14 +265,16 @@ export function ThoughtLibrary({
   const listKind: ListView = view === "inbox" || view === "archive" ? view : "all";
 
   const board =
-    tool && renderBoards
-      ? renderBoards({
+    tool && renderBoards ? (
+      <BoardNavProvider value={index ? boardNav : null}>
+        {renderBoards({
           kind: tool,
           boardId: search.board ?? null,
           nodeId: search.node ?? null,
           onSelectBoard: (id) => go({ tab: tool, board: id ?? undefined }),
-        })
-      : null;
+        })}
+      </BoardNavProvider>
+    ) : null;
 
   // The boards do not depend on the notes, so they stay usable when notes cannot load.
   if (error && renderBoards) {
@@ -269,14 +319,19 @@ export function ThoughtLibrary({
     );
   }
 
+  const allBoards = renderBoards ? ws.boards : [];
   const inboxCount = index.notes.filter((n) => isInboxNote(n, index)).length;
   const showLeft = !isMobile && leftOpen && !focusMode;
-  const showRight = !isMobile && !!note && rightOpen && !focusMode;
+  const hasPanel = !!note || !!activeBoard;
+  const panelOpen = note ? rightOpen : boardRightOpen;
+  const showRight = !isMobile && hasPanel && panelOpen && !focusMode;
   const h = hist.current;
 
   const leftPanel = (
     <LeftPanel
       index={index}
+      pinnedBoards={sortBoards(allBoards.filter((b) => b.pinned && !b.archived))}
+      onOpenBoard={openBoard}
       view={view}
       tool={tool}
       tools={renderBoards ? TOOLS : []}
@@ -294,7 +349,23 @@ export function ThoughtLibrary({
     />
   );
 
-  const sidePanel = note ? (
+  const sidePanel = activeBoard ? (
+    <BoardNavProvider value={boardNav}>
+      <div className="border-b border-border px-4 py-2">
+        <span className="label-caps text-muted-foreground">Connections</span>
+      </div>
+      <BoardSidePanel
+        key={activeBoard.id}
+        board={activeBoard}
+        index={index}
+        onOpenNote={(id) => {
+          setMobileRight(false);
+          openNote(id);
+        }}
+        onOpenBoard={openBoard}
+      />
+    </BoardNavProvider>
+  ) : note ? (
     <>
       <div className="flex items-center justify-between border-b border-border px-4 py-2">
         <span className="label-caps text-muted-foreground">Connections</span>
@@ -317,6 +388,7 @@ export function ThoughtLibrary({
           setMobileRight(false);
           go({ view: "sources", source: id });
         }}
+        onOpenBoard={renderBoards ? openBoard : undefined}
       />
     </>
   ) : null;
@@ -359,6 +431,8 @@ export function ThoughtLibrary({
         themeId={search.theme ?? null}
         onSelectTheme={(id) => go({ view: "themes", theme: id ?? undefined })}
         onOpenNote={(id) => go({ view: "themes", theme: search.theme, note: id })}
+        onOpenBoard={renderBoards ? openBoard : undefined}
+        onOpenSource={(id) => go({ view: "sources", source: id })}
         isMobile={isMobile}
       />
     );
@@ -387,9 +461,10 @@ export function ThoughtLibrary({
         {view === "all" && (
           <section className="flex items-center justify-between">
             <h2 className="text-xl font-light">
-              All Notes{" "}
+              All Items{" "}
               <span className="text-sm text-muted-foreground">
-                {index.notes.filter((n) => !n.archived).length}
+                {index.notes.filter((n) => !n.archived).length +
+                  allBoards.filter((b) => !b.archived).length}
               </span>
             </h2>
             <button
@@ -431,6 +506,25 @@ export function ThoughtLibrary({
               }
             />
           </section>
+        )}
+        {(view === "all" || view === "archive") && (
+          <BoardSection
+            boards={filterBoards(
+              allBoards.filter((b) => !!b.archived === (view === "archive")),
+              filters,
+              ws,
+              index,
+            )}
+            onOpen={openBoard}
+            onRestore={
+              view === "archive"
+                ? (id) =>
+                    void updateBoard(id, { archived: false })
+                      .then(refreshWorkspace)
+                      .catch((e: unknown) => toast.error((e as Error).message))
+                : undefined
+            }
+          />
         )}
         {view === "all" && !isMobile && !index.notes.length && (
           <p className="text-sm text-muted-foreground">
@@ -492,6 +586,7 @@ export function ThoughtLibrary({
                 <span className="text-muted-foreground">
                   {" "}
                   / {TOOLS.find((t) => t.key === tool)?.label}
+                  {activeBoard && ` / ${activeBoard.title}`}
                 </span>
               )}
             </h1>
@@ -544,7 +639,7 @@ export function ThoughtLibrary({
               <Focus size={14} />
             </button>
           )}
-          {note &&
+          {hasPanel &&
             (isMobile ? (
               <button
                 type="button"
@@ -557,7 +652,9 @@ export function ThoughtLibrary({
             ) : (
               <button
                 type="button"
-                onClick={() => setRightOpen(!rightOpen)}
+                onClick={() =>
+                  note ? setRightOpen(!rightOpen) : setBoardRightOpen(!boardRightOpen)
+                }
                 className={iconBtn}
                 aria-label="Toggle right panel"
                 disabled={focusMode}
@@ -604,7 +701,7 @@ export function ThoughtLibrary({
           </Sheet>
           <Sheet open={mobileRight} onOpenChange={setMobileRight}>
             <SheetContent side="right" className="w-[90vw] max-w-sm p-0 overflow-y-auto">
-              <SheetTitle className="sr-only">Note connections</SheetTitle>
+              <SheetTitle className="sr-only">Connections</SheetTitle>
               {sidePanel}
             </SheetContent>
           </Sheet>
@@ -614,15 +711,70 @@ export function ThoughtLibrary({
       <Dialog open={captureOpen} onOpenChange={setCaptureOpen}>
         <DialogContent className="rounded-none max-w-lg">
           <DialogTitle className="label-caps font-normal">Quick Capture</DialogTitle>
-          <QuickCaptureBox autoFocus onSaved={() => setCaptureOpen(false)} />
+          <QuickCaptureBox autoFocus linkTo={captureLink} onSaved={() => setCaptureOpen(false)} />
         </DialogContent>
       </Dialog>
     </div>
   );
 }
 
+/** Text, theme and tag filters apply to boards too; note type and source filters leave them out. */
+function filterBoards(
+  boards: ReturnType<typeof useWorkspace>["boards"],
+  f: NoteFilters,
+  ws: ReturnType<typeof useWorkspace>,
+  index: ThoughtIndex,
+) {
+  if (f.type || f.sourceId) return [];
+  const q = f.q.trim().toLowerCase();
+  const themes = f.themeId ? themeDescendants(f.themeId, index.themes) : null;
+  return sortBoards(
+    boards.filter(
+      (b) =>
+        (!q || b.title.toLowerCase().includes(q)) &&
+        (!themes || ws.boardThemes.some((r) => r.board_id === b.id && themes.has(r.theme_id))) &&
+        (!f.tagId || ws.boardTags.some((r) => r.board_id === b.id && r.tag_id === f.tagId)),
+    ),
+  );
+}
+
+function BoardSection({
+  boards,
+  onOpen,
+  onRestore,
+}: {
+  boards: ReturnType<typeof useWorkspace>["boards"];
+  onOpen: OpenBoard;
+  onRestore?: ((id: string) => void) | undefined;
+}) {
+  if (!boards.length) return null;
+  return (
+    <section>
+      <SectionTitle>Boards · {boards.length}</SectionTitle>
+      <BoardList
+        boards={boards}
+        onOpen={onOpen}
+        action={
+          onRestore &&
+          ((b) => (
+            <button
+              type="button"
+              onClick={() => onRestore(b.id)}
+              className="border border-border px-2 py-0.5 text-[10px] label-caps hover:bg-muted"
+            >
+              Restore
+            </button>
+          ))
+        }
+      />
+    </section>
+  );
+}
+
 function LeftPanel({
   index,
+  pinnedBoards,
+  onOpenBoard,
   view,
   tool,
   tools,
@@ -639,6 +791,8 @@ function LeftPanel({
   onNewNote,
 }: {
   index: ThoughtIndex;
+  pinnedBoards: ReturnType<typeof useWorkspace>["boards"];
+  onOpenBoard: OpenBoard;
   view: LibraryView;
   tool: BoardKind | null;
   tools: typeof TOOLS;
@@ -718,10 +872,11 @@ function LeftPanel({
         </section>
       )}
 
-      {pinned.length > 0 && (
+      {(pinned.length > 0 || pinnedBoards.length > 0) && (
         <section>
           <SectionTitle>Pinned</SectionTitle>
           <MiniList notes={pinned} activeId={noteId} onOpen={onOpenNote} />
+          <BoardList boards={pinnedBoards} onOpen={onOpenBoard} compact />
         </section>
       )}
 

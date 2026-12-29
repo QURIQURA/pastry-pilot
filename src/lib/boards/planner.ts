@@ -2,6 +2,8 @@ import { supabase } from "@/integrations/supabase/client";
 
 /** 마인드맵 노드 ↔ WANN 플래너 TASK 연동(2026-11-13). 서버: edge function sync-work-session-to-planner
  * 의 mindmap 액션(소유자 전용). 마인드맵에는 task id만 저장하고 상태는 항상 플래너에서 읽는다. */
+/** Board tool a task comes from; part of its Planner project name. */
+export type PlannerPrefix = "Moodboard" | "Mindmap" | "Value Matrix";
 export interface PlannerTaskRef {
   id: string;
   title: string;
@@ -30,15 +32,17 @@ export async function searchPlannerTasks(q: string): Promise<PlannerTaskRef[]> {
   const r = await call<{ tasks: PlannerTaskRef[] }>({ op: "search", q });
   return r.tasks;
 }
-/** key(보드·노드·제목)로 중복 생성을 막는다 — 이미 있으면 duplicate=true 로 기존 TASK를 돌려준다. */
+/** key(노트 또는 보드·노드, 제목)로 중복 생성을 막는다 — 이미 있으면 duplicate=true 로 기존 TASK를 돌려준다. */
 export async function createPlannerTask(input: {
-  board_id: string;
-  node_id: string;
+  /** The note, or the board (with node_id: one node or card in it), this task comes from. */
+  note_id?: string;
+  board_id?: string;
+  node_id?: string;
   title: string;
   due_date?: string | null;
   notes?: string | null;
   /** 플래너 프로젝트 이름 접두어 — 마인드맵은 Mindmap, 밸류 매트릭스는 Value Matrix */
-  prefix?: "Mindmap" | "Value Matrix";
+  prefix?: PlannerPrefix;
 }): Promise<{ task: PlannerTaskRef; duplicate: boolean }> {
   return call({ op: "create", ...input });
 }

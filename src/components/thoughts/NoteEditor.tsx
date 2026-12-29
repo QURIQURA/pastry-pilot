@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Archive, ArchiveRestore, Eye, Pencil, Pin, PinOff, Plus, Trash2, X } from "lucide-react";
+import { Archive, ArchiveRestore, Eye, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import {
@@ -13,10 +13,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { MarkdownEditor } from "./MarkdownEditor";
 import { MarkdownView } from "./MarkdownView";
 import { GoalBoard } from "./GoalBoard";
+import { ThemeTagFields } from "./ThemeTagFields";
 import {
   extractLinkIds,
   toEditorText,
@@ -28,9 +28,7 @@ import {
   addNoteTag,
   addNoteTheme,
   createNote,
-  createTheme,
   deleteNote,
-  ensureTag,
   fetchNote,
   noteColor,
   removeNoteTag,
@@ -380,24 +378,12 @@ function NoteProperties({
   index: ThoughtIndex;
   onType: (t: string | null) => void;
 }) {
-  const refresh = useRefreshThoughts();
   const patch = usePatchThoughts();
   const themeIds = index.themesOfNote.get(note.id) ?? [];
   const tagIds = index.tagsOfNote.get(note.id) ?? [];
-  const [tagInput, setTagInput] = useState("");
-  const [themeQ, setThemeQ] = useState("");
 
-  const run = async (fn: () => Promise<unknown>) => {
-    try {
-      await fn();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
-    }
-    await refresh();
-  };
-
-  const toggleTheme = (id: string) => {
-    const on = themeIds.includes(id);
+  const setTheme = (id: string, add: boolean) => {
+    const on = !add;
     patch((d) => ({
       ...d,
       noteThemes: on
@@ -412,40 +398,7 @@ function NoteProperties({
             },
           ],
     }));
-    void run(() => (on ? removeNoteTheme(note.id, id) : addNoteTheme(note.id, id)));
-  };
-
-  const themePath = (id: string) => {
-    const parts: string[] = [];
-    let cur = index.themeById.get(id);
-    let guard = 0;
-    while (cur && guard++ < 10) {
-      parts.unshift(cur.name);
-      cur = cur.parent_id ? index.themeById.get(cur.parent_id) : undefined;
-    }
-    return parts.join(" / ");
-  };
-
-  const sortedThemes = useMemo(
-    () =>
-      index.themes
-        .map((t) => ({ t, path: themePath(t.id) }))
-        .sort((a, b) => a.path.localeCompare(b.path)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [index.themes],
-  );
-  const filteredThemes = sortedThemes.filter(
-    ({ path }) => !themeQ.trim() || path.toLowerCase().includes(themeQ.trim().toLowerCase()),
-  );
-
-  const addTag = async () => {
-    const name = tagInput.trim().replace(/^#/, "");
-    if (!name) return;
-    setTagInput("");
-    await run(async () => {
-      const tag = await ensureTag(name, index.tags);
-      await addNoteTag(note.id, tag.id);
-    });
+    return on ? removeNoteTheme(note.id, id) : addNoteTheme(note.id, id);
   };
 
   return (
@@ -466,138 +419,13 @@ function NoteProperties({
         ))}
       </div>
 
-      <span className="label-caps text-muted-foreground pt-1">Themes</span>
-      <div className="flex flex-wrap gap-1 items-center">
-        {themeIds.map((id) => (
-          <span
-            key={id}
-            className="flex items-center gap-1 border border-border px-2 py-0.5 text-xs"
-          >
-            {themePath(id)}
-            <button
-              type="button"
-              onClick={() => toggleTheme(id)}
-              aria-label="Remove theme"
-              className="text-muted-foreground hover:text-foreground"
-            >
-              <X size={11} />
-            </button>
-          </span>
-        ))}
-        <Popover onOpenChange={(o) => !o && setThemeQ("")}>
-          <PopoverTrigger asChild>
-            <button
-              type="button"
-              className="flex items-center gap-1 border border-dashed border-border px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground"
-            >
-              <Plus size={11} /> Theme
-            </button>
-          </PopoverTrigger>
-          <PopoverContent className="w-72 p-0 rounded-none" align="start">
-            <input
-              autoFocus
-              value={themeQ}
-              onChange={(e) => setThemeQ(e.target.value)}
-              onKeyDown={(e) => {
-                if (
-                  e.key === "Enter" &&
-                  !e.nativeEvent.isComposing &&
-                  themeQ.trim() &&
-                  !sortedThemes.some(
-                    ({ t }) => t.name.toLowerCase() === themeQ.trim().toLowerCase(),
-                  )
-                ) {
-                  e.preventDefault();
-                  const name = themeQ.trim();
-                  setThemeQ("");
-                  void run(async () => {
-                    const t = await createTheme({ name });
-                    await addNoteTheme(note.id, t.id);
-                  });
-                }
-              }}
-              placeholder="Search or create theme…"
-              className="w-full border-b border-border bg-transparent px-3 py-2 text-sm outline-none"
-            />
-            <div className="max-h-64 overflow-y-auto py-1">
-              {filteredThemes.map(({ t, path }) => (
-                <label
-                  key={t.id}
-                  className="flex items-center gap-2 px-3 py-1.5 text-sm hover:bg-muted cursor-pointer"
-                >
-                  <input
-                    type="checkbox"
-                    className="accent-foreground"
-                    checked={themeIds.includes(t.id)}
-                    onChange={() => toggleTheme(t.id)}
-                  />
-                  <span className="truncate">{path}</span>
-                </label>
-              ))}
-              {themeQ.trim() &&
-                !sortedThemes.some(
-                  ({ t }) => t.name.toLowerCase() === themeQ.trim().toLowerCase(),
-                ) && (
-                  <button
-                    type="button"
-                    className="block w-full px-3 py-1.5 text-left text-sm text-muted-foreground hover:bg-muted"
-                    onClick={() => {
-                      const name = themeQ.trim();
-                      setThemeQ("");
-                      void run(async () => {
-                        const t = await createTheme({ name });
-                        await addNoteTheme(note.id, t.id);
-                      });
-                    }}
-                  >
-                    + Create theme “<span className="text-foreground">{themeQ.trim()}</span>”
-                  </button>
-                )}
-              {!filteredThemes.length && !themeQ.trim() && (
-                <p className="px-3 py-2 text-xs text-muted-foreground">
-                  No themes yet. Type a name to create one.
-                </p>
-              )}
-            </div>
-          </PopoverContent>
-        </Popover>
-      </div>
-
-      <span className="label-caps text-muted-foreground pt-1">Tags</span>
-      <div className="flex flex-wrap gap-1 items-center">
-        {tagIds.map((id) => (
-          <span key={id} className="flex items-center gap-1 px-1.5 py-0.5 text-xs bg-muted">
-            #{index.tagById.get(id)?.name}
-            <button
-              type="button"
-              onClick={() => void run(() => removeNoteTag(note.id, id))}
-              aria-label="Remove tag"
-              className="text-muted-foreground hover:text-foreground"
-            >
-              <X size={11} />
-            </button>
-          </span>
-        ))}
-        <input
-          value={tagInput}
-          onChange={(e) => setTagInput(e.target.value)}
-          onKeyDown={(e) => {
-            if ((e.key === "Enter" || e.key === ",") && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              void addTag();
-            }
-          }}
-          onBlur={() => void addTag()}
-          list="thought-tag-options"
-          placeholder="+ tag"
-          className="w-24 bg-transparent px-1 py-0.5 text-xs outline-none border-b border-transparent focus:border-border"
-        />
-        <datalist id="thought-tag-options">
-          {index.tags.map((t) => (
-            <option key={t.id} value={t.name} />
-          ))}
-        </datalist>
-      </div>
+      <ThemeTagFields
+        index={index}
+        themeIds={themeIds}
+        tagIds={tagIds}
+        onTheme={setTheme}
+        onTag={(id, on) => (on ? addNoteTag(note.id, id) : removeNoteTag(note.id, id))}
+      />
     </div>
   );
 }

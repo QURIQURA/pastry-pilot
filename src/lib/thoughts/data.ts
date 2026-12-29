@@ -9,7 +9,7 @@ type Tables = Database["public"]["Tables"];
 /** Full note row (content included). Loaded only for the open note. */
 export type ThoughtNoteFull = Tables["thought_notes"]["Row"];
 /** Note metadata kept in the always-loaded index: no full content, only a short excerpt. */
-export type ThoughtNote = Omit<ThoughtNoteFull, "content">;
+export type ThoughtNote = Omit<ThoughtNoteFull, "content" | "in_progress">;
 export const NOTE_META_COLS =
   "id,user_id,title,excerpt,note_type,pinned,archived,last_opened_at,created_at,updated_at";
 export function toMeta(row: ThoughtNoteFull | ThoughtNote): ThoughtNote {

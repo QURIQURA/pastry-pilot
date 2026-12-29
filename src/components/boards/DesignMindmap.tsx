@@ -53,10 +53,11 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { getMeta, type NodeMeta } from "@/lib/boards/mindmap-node-meta";
 import { fetchPlannerTasks } from "@/lib/boards/planner";
 import { MindmapDetailPanel, type RelNode } from "./MindmapDetailPanel";
-import { supabase } from "@/integrations/supabase/client";
-import type { Json } from "@/integrations/supabase/types";
 import { currentUserId, uploadBoardImage } from "@/lib/boards/backend";
-import { useAutosave } from "@/lib/boards/use-autosave";
+import { useAutosave, type SaveStatus } from "@/lib/boards/use-autosave";
+import { loadBoard, saveBoardContent, versionOf, type BoardVersion } from "@/lib/boards/save";
+import { ConflictBar, useNewerBoard } from "./ConflictBar";
+import { NoteToBoard, noteBadge, useElementNotes, useReportElement } from "./LinkedNotes";
 import { BoardImage } from "./BoardImage";
 import {
   analyze,
@@ -277,7 +278,7 @@ function ProgressPill({ prog }: { prog?: string | undefined }) {
   if (!prog) return null;
   return (
     <span className="pointer-events-none absolute -bottom-2.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-black/40 bg-white px-1.5 font-mono text-[10px] leading-4 text-black shadow-sm">
-      ✓ {prog}
+      {prog}
     </span>
   );
 }
@@ -370,14 +371,19 @@ function normalizeNodes(raw: Record<string, unknown>[]): { nodes: NoteNode[]; le
 function MindmapCanvas({
   boardId,
   focusNodeId,
+  onReload,
 }: {
   boardId: string;
   focusNodeId?: string | undefined;
+  onReload: () => void;
 }) {
   const [nodes, setNodes, onNodesChange] = useNodesState<NoteNode>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [loaded, setLoaded] = useState(false);
-  const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const version: BoardVersion = useRef<number | null>(null);
+  const overwrite = useRef(false);
+  const noteCounts = useElementNotes(boardId);
+  const [status, setStatus] = useState<SaveStatus>("idle");
   const { screenToFlowPosition, fitView, setCenter, zoomTo, zoomIn, zoomOut } = useReactFlow();
   const wrapRef = useRef<HTMLDivElement>(null);
   const pendingArrange = useRef(false);
@@ -386,16 +392,13 @@ function MindmapCanvas({
   useEffect(() => {
     let alive = true;
     void (async () => {
-      const { data, error } = await supabase
-        .from("design_moodboards")
-        .select("mindmap")
-        .eq("id", boardId)
-        .single();
+      const data = await loadBoard(boardId).catch(() => null);
       if (!alive) return;
-      if (error) {
+      if (!data) {
         setStatus("error");
         return;
       }
+      version.current = versionOf(data);
       const saved = (data.mindmap ?? {}) as Saved;
       const { nodes: loadedNodes, legacy } = normalizeNodes(saved.nodes ?? []);
       const fixed = fixEdgeHandles(
@@ -453,19 +456,17 @@ function MindmapCanvas({
       })),
     };
   };
-  useAutosave({
+  const { flush, isClean } = useAutosave({
     enabled: loaded,
     deps: [nodes, edges],
     build: buildPayload,
     save: async (payload) => {
-      const { error } = await supabase
-        .from("design_moodboards")
-        .update({ mindmap: payload as unknown as Json, updated_at: new Date().toISOString() })
-        .eq("id", boardId);
-      if (error) throw error;
+      await saveBoardContent(boardId, "mindmap", payload, version, overwrite.current);
+      overwrite.current = false;
     },
     onStatus: setStatus,
   });
+  useNewerBoard(boardId, version, isClean, onReload);
 
   const onConnect = useCallback(
     (c: Connection) =>
@@ -609,7 +610,7 @@ function MindmapCanvas({
           _path: pathNodes.has(n.id),
           _depth: graph.depth.get(n.id) ?? 2,
           _auto: BRANCH_COLORS[(graph.branch.get(n.id) ?? 0) % BRANCH_COLORS.length],
-          _prog: progressOf(n.id),
+          _prog: noteBadge(progressOf(n.id), noteCounts.get(n.id)),
           _dim:
             (q !== "" && !matchSet.has(n.id) && !pathNodes.has(n.id)) ||
             (focusSet !== null && !focusSet.has(n.id)),
@@ -621,7 +622,7 @@ function MindmapCanvas({
           draggable: !d.locked,
         } as NoteNode;
       }),
-    [nodes, graph, matchSet, pathNodes, q, focusSet, progressOf],
+    [nodes, graph, matchSet, pathNodes, q, focusSet, progressOf, noteCounts],
   );
   const viewEdges = useMemo(
     () =>
@@ -919,6 +920,20 @@ function MindmapCanvas({
       ]);
   };
 
+  /** A node that stands for an existing note; the note itself stays in the library. */
+  const addNoteRef = (title: string) => {
+    const id = newId();
+    const node: NoteNode = {
+      id,
+      type: "note",
+      position: centerPos(),
+      data: { text: title, color: COLORS[0] },
+      selected: true,
+    };
+    setNodes((ns) => [...ns.map((n) => ({ ...n, selected: false })), node]);
+    return id;
+  };
+
   const setColor = (color: string) =>
     setNodes((ns) =>
       ns.map((n) =>
@@ -1097,12 +1112,12 @@ function MindmapCanvas({
     void fitView({ nodes: [{ id }], duration: 350, maxZoom: 1.2, padding: 0.8 });
   };
   // 2026-11-13: Planner에서 연결된 원본 TASK를 클릭해 돌아올 때(design-moodboard 라우트의
-  // ?node= 파라미터) 해당 노드로 바로 이동 — 보드가 로드된 뒤 한 번만 실행.
-  const focusedOnce = useRef(false);
+  // ?node= 파라미터) 해당 노드로 바로 이동 — 보드가 로드된 뒤 대상마다 한 번만 실행.
+  const focusedOnce = useRef<string | null>(null);
   useEffect(() => {
-    if (!loaded || !focusNodeId || focusedOnce.current) return;
+    if (!loaded || !focusNodeId || focusedOnce.current === focusNodeId) return;
     if (!nodes.some((n) => n.id === focusNodeId)) return;
-    focusedOnce.current = true;
+    focusedOnce.current = focusNodeId;
     setTimeout(() => gotoNode(focusNodeId), 200);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, focusNodeId, nodes]);
@@ -1126,6 +1141,7 @@ function MindmapCanvas({
         saving: "저장 중…",
         saved: "저장됨",
         error: "저장 실패 — 새로고침 후 다시 시도",
+        conflict: "저장 안 됨",
       })[status],
     [status],
   );
@@ -1142,8 +1158,19 @@ function MindmapCanvas({
   };
   const panelOpen = panelNode !== null && !panelFolded;
 
+  useReportElement(panelId);
+
   return (
     <div className="mm space-y-1.5">
+      {status === "conflict" && (
+        <ConflictBar
+          onReload={onReload}
+          onOverwrite={() => {
+            overwrite.current = true;
+            flush();
+          }}
+        />
+      )}
       <style>{`.mm .react-flow__handle{opacity:0;transition:opacity .12s}.mm .react-flow__node:hover .react-flow__handle,.mm .react-flow__node.selected .react-flow__handle,.mm .react-flow__handle.connectingfrom,.mm .react-flow__handle.connectingto{opacity:1}`}</style>
       <div className="flex flex-wrap items-center gap-1">
         <div className="relative">
@@ -1198,6 +1225,7 @@ function MindmapCanvas({
         >
           <CornerDownRight className="h-4 w-4" />
         </button>
+        <NoteToBoard boardId={boardId} className={tb} add={addNoteRef} />
         <select
           aria-label="하위 노트 방향"
           title="하위 노트 방향"
@@ -1695,9 +1723,16 @@ export function DesignMindmap({
   boardId: string;
   focusNodeId?: string | undefined;
 }) {
+  // A new key loads the board again from the database.
+  const [copy, setCopy] = useState(0);
   return (
     <ReactFlowProvider>
-      <MindmapCanvas boardId={boardId} focusNodeId={focusNodeId} />
+      <MindmapCanvas
+        key={copy}
+        boardId={boardId}
+        focusNodeId={focusNodeId}
+        onReload={() => setCopy((n) => n + 1)}
+      />
     </ReactFlowProvider>
   );
 }

@@ -5,6 +5,7 @@ import { currentUserId, designMoodboardsQuery } from "@/lib/boards/backend";
 import { DesignMoodboardSection } from "@/components/boards/MoodboardCanvas";
 import { DesignMindmap } from "@/components/boards/DesignMindmap";
 import { DesignValueMatrix } from "@/components/boards/DesignValueMatrix";
+import { pickBoard, sortBoards, updateBoard } from "@/lib/boards/workspace";
 import type { BoardToolProps } from "@/components/thoughts/ThoughtLibrary";
 import { buttonClass, inputClass, primaryButtonClass } from "@/components/boards/ui";
 import { cn } from "@/lib/utils";
@@ -18,15 +19,15 @@ export function DesignBoards({ kind: tab, boardId, nodeId, onSelectBoard }: Boar
   const boards = useQuery(designMoodboardsQuery());
   // 종류(tab)와 선택한 보드는 주소(?tab=&board=)가 정한다 — 뒤로 가기와 Planner 딥링크가 같은 보드로 돌아온다.
   // 제목 앞 숫자 기준 자연 정렬(01, 02, … 10) — 숫자 없는 제목은 그 뒤에 가나다/알파벳 순.
-  const rows = (boards.data ?? [])
-    .filter((b) => b.kind === tab)
-    .sort((x, y) =>
-      x.title.localeCompare(y.title, undefined, { numeric: true, sensitivity: "base" }),
-    );
+  const all = boards.data ?? [];
+  const ofKind = sortBoards(all.filter((b) => b.kind === tab));
+  const rows = ofKind.filter((b) => !b.archived);
+  const archived = ofKind.filter((b) => b.archived);
   const [titleDraft, setTitleDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  const selected = (boardId ? rows.find((b) => b.id === boardId) : rows[0]) ?? null;
+  const [showArchived, setShowArchived] = useState(false);
+  const selected = pickBoard(all, tab, boardId);
   useEffect(() => {
     setTitleDraft(selected?.title ?? "");
   }, [selected?.id, selected?.title]);
@@ -41,7 +42,7 @@ export function DesignBoards({ kind: tab, boardId, nodeId, onSelectBoard }: Boar
         .insert({
           user_id: userId,
           kind: tab,
-          title: `${tab === "MIND" ? "Mindmap" : tab === "MATRIX" ? "Value Matrix" : "Board"} ${rows.length + 1}`,
+          title: `${tab === "MIND" ? "Mindmap" : tab === "MATRIX" ? "Value Matrix" : "Board"} ${ofKind.length + 1}`,
         })
         .select("id")
         .single();
@@ -104,6 +105,12 @@ export function DesignBoards({ kind: tab, boardId, nodeId, onSelectBoard }: Boar
     onError: (e) => setError((e as Error).message),
   });
 
+  const archive = useMutation({
+    mutationFn: ({ id, on }: { id: string; on: boolean }) => updateBoard(id, { archived: on }),
+    onSuccess: refresh,
+    onError: (e) => setError((e as Error).message),
+  });
+
   const commitTitle = () => {
     const title = titleDraft.trim();
     if (!selected) return;
@@ -132,23 +139,35 @@ export function DesignBoards({ kind: tab, boardId, nodeId, onSelectBoard }: Boar
             </p>
           )}
           <ul className="space-y-1">
-            {rows.map((b) => (
-              <li key={b.id}>
-                <button
-                  type="button"
-                  onClick={() => onSelectBoard(b.id)}
-                  className={cn(
-                    "w-full border px-3 py-2 text-left font-mono text-xs uppercase",
-                    b.id === selected?.id
-                      ? "border-foreground bg-foreground text-background"
-                      : "hover:bg-muted",
-                  )}
-                >
-                  {b.title}
-                </button>
-              </li>
-            ))}
+            {[...rows, ...archived.filter((b) => showArchived || b.id === selected?.id)].map(
+              (b) => (
+                <li key={b.id}>
+                  <button
+                    type="button"
+                    onClick={() => onSelectBoard(b.id)}
+                    className={cn(
+                      "w-full border px-3 py-2 text-left font-mono text-xs uppercase",
+                      b.id === selected?.id
+                        ? "border-foreground bg-foreground text-background"
+                        : "hover:bg-muted",
+                    )}
+                  >
+                    {b.title}
+                    {b.archived && " · archived"}
+                  </button>
+                </li>
+              ),
+            )}
           </ul>
+          {archived.length > 0 && (
+            <button
+              type="button"
+              className="font-mono text-[11px] text-muted-foreground hover:text-foreground"
+              onClick={() => setShowArchived(!showArchived)}
+            >
+              {showArchived ? "보관한 보드 숨기기" : `보관한 보드 ${archived.length}개 보기`}
+            </button>
+          )}
         </div>
 
         {selected && (
@@ -172,6 +191,16 @@ export function DesignBoards({ kind: tab, boardId, nodeId, onSelectBoard }: Boar
                   DUPLICATE
                 </button>
               )}
+              {selected.archived !== undefined && (
+                <button
+                  type="button"
+                  className={buttonClass}
+                  disabled={archive.isPending}
+                  onClick={() => archive.mutate({ id: selected.id, on: !selected.archived })}
+                >
+                  {selected.archived ? "RESTORE" : "ARCHIVE"}
+                </button>
+              )}
               <button
                 type="button"
                 className={buttonClass}
@@ -188,6 +217,7 @@ export function DesignBoards({ kind: tab, boardId, nodeId, onSelectBoard }: Boar
                 key={selected.id}
                 boardId={selected.id}
                 title={selected.title}
+                focusItemId={selected.id === boardId ? (nodeId ?? undefined) : undefined}
               />
             ) : tab === "MIND" ? (
               <DesignMindmap

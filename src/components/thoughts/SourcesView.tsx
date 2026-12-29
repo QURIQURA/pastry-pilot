@@ -1,3 +1,5 @@
+import { setSourceTheme, useRefreshWorkspace, useWorkspace } from "@/lib/boards/workspace";
+import { ThemeTagFields } from "./ThemeTagFields";
 import { useEffect, useRef, useState } from "react";
 import { ExternalLink, ImagePlus, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -170,6 +172,8 @@ function SourceDetail({
   onDeleted: () => void;
 }) {
   const refresh = useRefreshThoughts();
+  const ws = useWorkspace();
+  const refreshWorkspace = useRefreshWorkspace();
   const [f, setF] = useState(source);
   const [confirm, setConfirm] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -291,6 +295,15 @@ function SourceDetail({
               placeholder="e.g. 2017 or 2017-05-01"
               className={field}
             />
+            {ws.ready && (
+              <ThemeTagFields
+                index={index}
+                themeIds={ws.sourceThemes
+                  .filter((r) => r.source_id === source.id)
+                  .map((r) => r.theme_id)}
+                onTheme={(id, on) => setSourceTheme(source.id, id, on).then(refreshWorkspace)}
+              />
+            )}
             <span className="label-caps text-muted-foreground">URL</span>
             <div className="flex items-center gap-1">
               <input
