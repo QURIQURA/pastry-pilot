@@ -159,3 +159,17 @@ create table if not exists public.formula_experiments (
   decided_at timestamptz
 );
 alter table public.work_session_formula_versions add column if not exists sort_order integer not null default 0;
+
+-- Storage and extension schemas used by 20261229010000_thought_library.
+create schema if not exists extensions;
+grant usage on schema extensions to anon, authenticated;
+create schema if not exists storage;
+grant usage on schema storage to anon, authenticated;
+create table if not exists storage.buckets(id text primary key, name text not null, public boolean default false);
+create table if not exists storage.objects(
+  id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets(id), name text
+);
+alter table storage.objects enable row level security;
+grant select, insert, update, delete on storage.objects to anon, authenticated;
+create or replace function storage.foldername(name text) returns text[] language sql immutable as
+  $$ select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1] $$;
