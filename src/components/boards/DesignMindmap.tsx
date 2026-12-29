@@ -243,6 +243,15 @@ function useInlineEdit(id: string, autoEdit?: boolean) {
   const { updateNodeData } = useReactFlow();
   const [editing, setEditing] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
+  const frame = useRef(0);
+  // The canvas hides a new node until it is measured, and a hidden field cannot hold the cursor.
+  const takeFocus = useCallback((tries = 30) => {
+    const el = ref.current;
+    if (!el) return;
+    el.focus();
+    if (document.activeElement === el) el.setSelectionRange(el.value.length, el.value.length);
+    else if (tries > 0) frame.current = requestAnimationFrame(() => takeFocus(tries - 1));
+  }, []);
   useEffect(() => {
     if (autoEdit) {
       setEditing(true);
@@ -251,19 +260,19 @@ function useInlineEdit(id: string, autoEdit?: boolean) {
   }, [autoEdit, id, updateNodeData]);
   useEffect(() => {
     if (!editing) return;
-    const el = ref.current;
-    if (el) {
-      el.focus();
-      el.setSelectionRange(el.value.length, el.value.length);
-    }
-  }, [editing]);
+    takeFocus();
+    return () => cancelAnimationFrame(frame.current);
+  }, [editing, takeFocus]);
   return {
     editing,
     ref,
     start: () => setEditing(true),
     areaProps: {
       readOnly: !editing,
-      onBlur: () => setEditing(false),
+      onBlur: (e: React.FocusEvent<HTMLTextAreaElement>) => {
+        if (getComputedStyle(e.currentTarget).visibility === "hidden") takeFocus();
+        else setEditing(false);
+      },
       onKeyDown: (e: React.KeyboardEvent) => {
         if (e.key === "Escape") (e.target as HTMLElement).blur();
         e.stopPropagation();
