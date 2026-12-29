@@ -97,10 +97,10 @@ Thought Library가 상위 작업 환경이고 Moodboard, Mindmap, Value Matrix�
 | 0 | 코드와 DB 조사, 명세 | 완료 |
 | 1 | PILOT에 Thought Library | 운영 중(2026-12-29) |
 | 2 | WANN에 보드 3종, 공유 파일 일치 | 운영 중(2026-12-29) |
-| 3 | 양방향 연결, Theme에 모든 자료 소속, 동시 편집 보호 | WANN 운영 중(2026-12-29). PILOT은 앱만 운영 중, DB는 승인 대기 |
-| 4 | 통합 Graph View, Recent, Forgotten Thoughts, In Progress | 3단계와 같음 |
+| 3 | 양방향 연결, Theme에 모든 자료 소속, 동시 편집 보호 | 운영 중(2026-12-29) |
+| 4 | 통합 Graph View, Recent, Forgotten Thoughts, In Progress | 운영 중(2026-12-29) |
 | 5 | 두 앱 비교 테스트와 회귀 테스트 | 모의 데이터로 완료. 운영 환경은 6단계에서 확인 |
-| 6 | 배포와 운영 확인 | 예정 |
+| 6 | 배포와 운영 확인 | 배포, 자료 대조, 권한 확인 완료. 로그인한 화면 확인 남음 |
 
 ## 8. 테스트 기준
 
@@ -136,7 +136,8 @@ Thought Library가 상위 작업 환경이고 Moodboard, Mindmap, Value Matrix�
 | 본문 검색, Pin, Archive와 복원, 삭제 확인, Focus mode | 모의 데이터로 통과 | 모의 데이터로 통과 |
 | 보드 추가, 복제, 이름 변경, 삭제. 노드, 카드, 메모 추가 뒤 기존 내용 유지 | 모의 데이터로 통과 | 모의 데이터로 통과 |
 | 다른 계정으로 읽으면 노트, 보드가 0개 | 운영 DB에서 읽기로 확인 | 운영 DB에서 읽기로 확인 |
-| 운영 환경 확인 | 배포 후 | 배포 후 |
+| 배포 뒤 기존 자료가 백업과 같음, 새 테이블 권한 | 운영 DB에서 확인 | 운영 DB에서 확인 |
+| 로그인한 화면에서 사용 | 사용자 확인 필요 | 사용자 확인 필요 |
 
 ## 9. Graph View
 
