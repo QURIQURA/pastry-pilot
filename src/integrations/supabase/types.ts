@@ -4289,9 +4289,9 @@ export type Database = {
         Relationships: []
       }
       thought_notes: {
-        Row: { id: string; user_id: string; title: string; content: string; excerpt: string; note_type: string | null; pinned: boolean; archived: boolean; last_opened_at: string | null; created_at: string; updated_at: string }
-        Insert: { id?: string; user_id?: string; title?: string; content?: string; note_type?: string | null; pinned?: boolean; archived?: boolean; last_opened_at?: string | null; created_at?: string; updated_at?: string }
-        Update: { id?: string; user_id?: string; title?: string; content?: string; note_type?: string | null; pinned?: boolean; archived?: boolean; last_opened_at?: string | null; created_at?: string; updated_at?: string }
+        Row: { id: string; user_id: string; title: string; content: string; excerpt: string; note_type: string | null; pinned: boolean; archived: boolean; in_progress: boolean; last_opened_at: string | null; created_at: string; updated_at: string }
+        Insert: { id?: string; user_id?: string; title?: string; content?: string; note_type?: string | null; pinned?: boolean; archived?: boolean; in_progress?: boolean; last_opened_at?: string | null; created_at?: string; updated_at?: string }
+        Update: { id?: string; user_id?: string; title?: string; content?: string; note_type?: string | null; pinned?: boolean; archived?: boolean; in_progress?: boolean; last_opened_at?: string | null; created_at?: string; updated_at?: string }
         Relationships: []
       }
       thought_sources: {

@@ -468,8 +468,15 @@ function ThemeDetail({
 
       <section>
         <SectionTitle>Theme graph</SectionTitle>
-        <div className="border border-border h-[420px]">
-          <GraphView index={index} themeId={theme.id} onOpenNote={onOpenNote} compact />
+        <div className="border border-border h-[480px]">
+          <GraphView
+            key={theme.id}
+            index={index}
+            themeId={theme.id}
+            onOpenNote={onOpenNote}
+            onOpenBoard={onOpenBoard}
+            compact
+          />
         </div>
       </section>
 

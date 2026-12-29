@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Archive, ArchiveRestore, Eye, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, CircleDot, Eye, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import {
@@ -206,7 +206,9 @@ export function NoteEditor({ note, full, index, onOpenNote, onDeleted, focusMode
     }
   };
 
-  const setField = async (p: Partial<Pick<ThoughtNote, "note_type" | "pinned" | "archived">>) => {
+  const setField = async (
+    p: Partial<Pick<ThoughtNoteFull, "note_type" | "pinned" | "archived" | "in_progress">>,
+  ) => {
     patch((d) => ({ ...d, notes: d.notes.map((x) => (x.id === note.id ? { ...x, ...p } : x)) }));
     try {
       await updateNote(note.id, p);
@@ -260,6 +262,22 @@ export function NoteEditor({ note, full, index, onOpenNote, onDeleted, focusMode
             {mode === "edit" ? <Eye size={13} /> : <Pencil size={13} />}
             <span className="label-caps">{mode === "edit" ? "Read" : "Edit"}</span>
           </button>
+          {note.in_progress !== undefined && (
+            <button
+              type="button"
+              onClick={() => void setField({ in_progress: !note.in_progress })}
+              className={`flex items-center gap-1 border px-2 py-1 hover:bg-muted ${note.in_progress ? "border-foreground text-foreground" : "border-border"}`}
+              aria-pressed={note.in_progress}
+              title={
+                note.in_progress
+                  ? "In progress. Click to clear"
+                  : "Mark as in progress (only you decide this)"
+              }
+            >
+              <CircleDot size={13} />
+              <span className="label-caps hidden sm:inline">In progress</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void setField({ pinned: !note.pinned })}

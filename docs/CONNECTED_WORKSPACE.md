@@ -49,7 +49,8 @@ Thought Library가 상위 작업 환경이고 Moodboard, Mindmap, Value Matrix�
 ### 진행 상태와 잊은 생각
 
 - In Progress는 사용자가 직접 정한 상태 또는 연결된 작업의 실제 상태로만 판단한다. 수정일로 추정하지 않는다.
-- Forgotten은 `last_opened_at`이 없으면 `created_at`을 쓰고, 기간은 사용자가 고른다.
+- 마지막으로 본 날은 `last_opened_at`, `updated_at`, `created_at` 중 가장 늦은 날이다. Recent와 Forgotten은 이 날짜로 나누고, 기간은 사용자가 고른다.
+- 보드를 열면 `last_opened_at`만 저장한다. 내용, 버전, 수정일은 바뀌지 않는다.
 - 노트 체크리스트, Goal Board 진행률, Planner 작업 진행률은 서로 다른 이름으로 표시한다.
 
 ## 4. 유지해야 하는 동작
@@ -97,7 +98,7 @@ Thought Library가 상위 작업 환경이고 Moodboard, Mindmap, Value Matrix�
 | 1 | PILOT에 Thought Library | 운영 중(2026-12-29) |
 | 2 | WANN에 보드 3종, 공유 파일 일치 | 운영 중(2026-12-29) |
 | 3 | 양방향 연결, Theme에 모든 자료 소속, 동시 편집 보호 | 구현. 운영 배포 전 |
-| 4 | 통합 Graph View | 예정 |
+| 4 | 통합 Graph View, Recent, Forgotten Thoughts, In Progress | 구현. 3단계와 함께 배포 예정 |
 | 5 | 두 앱 비교 테스트와 회귀 테스트 | 예정 |
 | 6 | 배포와 운영 확인 | 예정 |
 
@@ -123,4 +124,19 @@ Thought Library가 상위 작업 환경이고 Moodboard, Mindmap, Value Matrix�
 | Theme에 보드, 자료, 작업 표시. 보드 보관과 복원 | 모의 데이터로 통과 | 모의 데이터로 통과 |
 | 두 창에서 같은 보드를 고쳐도 앞의 저장이 남음 | 모의 데이터로 통과 | 모의 데이터로 통과 |
 | 새 테이블이 없을 때 노트와 보드가 열림 | 모의 데이터로 통과 | 같은 코드 |
+| Graph에 노트, 보드, 연결된 작업만 표시. 보드 세부 요소는 펼칠 때만 | 모의 데이터로 통과 | 모의 데이터로 통과 |
+| Graph 보기 7가지, 종류와 Theme 필터, 제목 검색, 이름 숨기기 | 모의 데이터로 통과 | 모의 데이터로 통과 |
+| 클릭 강조, 더블클릭으로 원본 열기, Local graph, 뒤로 가면 위치와 필터 유지 | 모의 데이터로 통과 | 모의 데이터로 통과 |
+| Recent, Forgotten, In Progress 목록에 보드 포함 | 모의 데이터로 통과 | 모의 데이터로 통과 |
+| Graph에서 Planner 작업 열기 | 주소와 새 창만 확인 | 모의 데이터로 통과 |
 | 운영 환경 확인 | 배포 후 | 배포 후 |
+
+## 9. Graph View
+
+- 노드는 노트(원, 노트 유형 색), 보드 3종(사각형과 아이콘), 연결된 Planner 작업(빈 상자 또는 체크)이다. 보드 안의 노드, 카드, 아이템은 그 보드를 펼쳤을 때만 보인다.
+- 작업은 이 작업 공간에 연결된 것만 읽는다. 플래너에서 지워진 작업은 그리지 않는다.
+- 선은 `thought_note_links`, `workspace_links`, 보드 JSON의 `meta.taskIds`에서 만든다. 그래프는 아무것도 저장하지 않는다.
+- 보기: All Workspace(기본), All Thoughts, Unlinked, Recent, Forgotten, In Progress, Pinned. 여기에 Theme, Tag, 종류, 노트 유형, 보관 자료 필터를 더한다.
+- 클릭은 선택과 강조, 더블클릭이나 선택한 항목을 다시 누르면 원본을 연다. 필터, 확대, 위치는 앱을 닫을 때까지 기억한다(`lib/thoughts/graph-state.ts`).
+- 규칙은 `lib/thoughts/graph.ts`에 있고 PILOT `tests/workspace-graph.test.mjs`로 확인한다.
+- Planner 작업 주소는 WANN `/?task=<id>`다. 플래너 첫 화면에서 그 작업의 수정 창을 연다.

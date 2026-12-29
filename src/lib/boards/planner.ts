@@ -13,6 +13,10 @@ export interface PlannerTaskRef {
   project_name: string | null;
 }
 
+/** Where a Planner task opens. The Planner is another app, so this is a full address. */
+export const plannerTaskHref = (id: string) =>
+  `https://wann-planner.lovable.app/?task=${encodeURIComponent(id)}`;
+
 async function call<T>(mindmap: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.functions.invoke("sync-work-session-to-planner", {
     body: { mindmap },

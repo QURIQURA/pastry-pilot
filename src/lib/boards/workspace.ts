@@ -7,8 +7,9 @@ import {
   designMoodboardItemsQuery,
   designMoodboardsQuery,
   type DesignMoodboard,
+  type DesignMoodboardItem,
 } from "./backend";
-import type { PlannerPrefix } from "./planner";
+import { fetchPlannerTasks, type PlannerPrefix, type PlannerTaskRef } from "./planner";
 import { getMeta } from "./mindmap-node-meta";
 import { loadBoard, saveBoardContent, versionOf, BoardConflict } from "./save";
 
@@ -172,6 +173,45 @@ export function boardTaskIds(board: DesignMoodboard, links: WorkspaceLink[]) {
   };
 }
 
+/** Every Planner task linked to a note, a board, or something inside a board. */
+export function useWorkspaceTasks(ws: Workspace, enabled = true) {
+  const { links, boards } = ws;
+  const ids = useMemo(
+    () =>
+      [
+        ...new Set([
+          ...links.flatMap((l) => l.task_id ?? []),
+          ...boards.flatMap((b) => boardElements(b).flatMap((e) => e.taskIds)),
+        ]),
+      ].sort(),
+    [links, boards],
+  );
+  const q = useQuery({
+    queryKey: ["workspace-tasks", ids],
+    // The Planner answers for at most 200 tasks at a time.
+    queryFn: async () => {
+      const parts: PlannerTaskRef[][] = [];
+      for (let i = 0; i < ids.length; i += 200)
+        parts.push(await fetchPlannerTasks(ids.slice(i, i + 200)));
+      return new Map(parts.flat().map((t) => [t.id, t]));
+    },
+    enabled: enabled && ids.length > 0,
+    refetchInterval: 60_000,
+    staleTime: 15_000,
+    retry: 1,
+  });
+  return { tasks: q.data ?? NO_TASKS, loading: q.isLoading, error: q.error };
+}
+const NO_TASKS = new Map<string, PlannerTaskRef>();
+
+/**
+ * Remember that a board was opened. Only this column is written, so the board's content, version
+ * and "updated" date stay as they are.
+ */
+export async function markBoardOpened(id: string, at: string) {
+  await supabase.from("design_moodboards").update({ last_opened_at: at }).eq("id", id);
+}
+
 const shortId = (p: string) =>
   `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -303,6 +343,13 @@ export async function setSourceTheme(sourceId: string, themeId: string, on: bool
 
 /* ---------------- elements and tasks for the side panels ---------------- */
 
+export const itemElements = (rows: DesignMoodboardItem[]): BoardElement[] =>
+  rows.map((i) => ({
+    id: i.id,
+    title: i.kind === "image" ? "Image" : i.content?.trim().split("\n")[0] || "Empty memo",
+    taskIds: [],
+  }));
+
 /** Nodes, cards or items of one board. Moodboard items load on demand. */
 export function useBoardElements(board: DesignMoodboard | null): BoardElement[] | null {
   const mood = board?.kind === "MOOD";
@@ -311,13 +358,7 @@ export function useBoardElements(board: DesignMoodboard | null): BoardElement[] 
   return useMemo(() => {
     if (!board) return null;
     if (!mood) return boardElements(board);
-    return (
-      rows?.map((i) => ({
-        id: i.id,
-        title: i.kind === "image" ? "Image" : i.content?.trim().split("\n")[0] || "Empty memo",
-        taskIds: [],
-      })) ?? null
-    );
+    return rows ? itemElements(rows) : null;
   }, [board, mood, rows]);
 }
 

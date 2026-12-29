@@ -1,13 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { DesignBoards } from "@/components/boards/DesignBoards";
 import {
+  LIBRARY_VIEWS,
   ThoughtLibrary,
   type LibrarySearch,
   type LibraryView,
 } from "@/components/thoughts/ThoughtLibrary";
 import { Toaster } from "@/components/ui/sonner";
 
-const VIEWS: LibraryView[] = ["inbox", "all", "themes", "graph", "sources", "archive"];
 const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 
 /**
@@ -26,7 +26,7 @@ export const Route = createFileRoute("/_authenticated/design-moodboard")({
   // 2026-11-13: Planner에 연결된 Mindmap/Value Matrix TASK에서 "원본으로 이동" 딥링크용 —
   // ?board=&node=&tab= 으로 들어오면 그 보드·탭을 열고 해당 노드/카드로 바로 이동한다.
   validateSearch: (s: Record<string, unknown>): LibrarySearch => ({
-    view: VIEWS.includes(s["view"] as LibraryView) ? (s["view"] as LibraryView) : undefined,
+    view: LIBRARY_VIEWS.includes(s["view"] as LibraryView) ? (s["view"] as LibraryView) : undefined,
     note: str(s["note"]),
     theme: str(s["theme"]),
     source: str(s["source"]),
