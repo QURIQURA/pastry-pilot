@@ -1,4 +1,4 @@
-import type { NodeMeta } from "@/lib/mindmap-node-meta";
+import type { NodeMeta } from "@/lib/boards/mindmap-node-meta";
 
 /** VALUE MATRIX — 노력(X) × 사업 효과(Y) 2×2 보드의 데이터/배치 로직.
  * design_moodboards.matrix(jsonb) 저장 형식 v2: { meta:{v:2}, config, cards(구역별 표시 순서대로) }.

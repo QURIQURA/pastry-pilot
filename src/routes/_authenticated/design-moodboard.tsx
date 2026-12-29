@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { DesignBoards } from "@/components/pilot/DesignBoards";
+import { DesignBoards } from "@/components/boards/DesignBoards";
 import {
   ThoughtLibrary,
   type LibrarySearch,

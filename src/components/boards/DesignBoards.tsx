@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { currentUserId, designMoodboardsQuery } from "@/lib/queries";
-import { DesignMoodboardSection } from "@/components/pilot/OrderMoodboardSection";
-import { DesignMindmap } from "@/components/pilot/DesignMindmap";
-import { DesignValueMatrix } from "@/components/pilot/DesignValueMatrix";
+import { currentUserId, designMoodboardsQuery } from "@/lib/boards/backend";
+import { DesignMoodboardSection } from "@/components/boards/MoodboardCanvas";
+import { DesignMindmap } from "@/components/boards/DesignMindmap";
+import { DesignValueMatrix } from "@/components/boards/DesignValueMatrix";
 import type { BoardToolProps } from "@/components/thoughts/ThoughtLibrary";
-import { buttonClass, inputClass, primaryButtonClass } from "@/components/pilot/ui";
+import { buttonClass, inputClass, primaryButtonClass } from "@/components/boards/ui";
 import { cn } from "@/lib/utils";
 
 /**

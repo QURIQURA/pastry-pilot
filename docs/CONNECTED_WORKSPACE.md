@@ -29,7 +29,7 @@ Thought Library가 상위 작업 환경이고 Moodboard, Mindmap, Value Matrix�
 | 구분 | 테이블 | PILOT | WANN |
 |---|---|---|---|
 | 노트 | `thought_*` 8개, RPC `thought_list_notes` | Phase 1에서 추가 | 있음 |
-| 보드 | `design_moodboards`, `design_moodboard_items` | 있음 | Phase 2에서 추가 |
+| 보드 | `design_moodboards`, `design_moodboard_items` | 있음 | Phase 2에서 추가(이미지는 비공개 버킷 `design-board-images`) |
 | 연결 | `workspace_links` | Phase 3 | Phase 3 |
 | 보드의 Theme, Tag | `design_board_themes`, `design_board_tags` | Phase 3 | Phase 3 |
 
@@ -59,10 +59,11 @@ Thought Library가 상위 작업 환경이고 Moodboard, Mindmap, Value Matrix�
 
 별도 저장소나 패키지는 만들지 않는다. 두 앱의 빌드와 배포가 분리되어 있어 파일을 같게 유지하는 편이 안전하다.
 
-- `src/components/thoughts/*`와 `src/lib/thoughts/*`는 두 저장소에서 같은 파일이다.
-- 예외는 `src/lib/thoughts/config.ts` 하나다. 경로, 이름, 화면 높이처럼 앱마다 다른 값만 둔다.
+- `src/components/thoughts`, `src/lib/thoughts`, `src/components/boards`, `src/lib/boards`는 두 저장소에서 같은 파일이다.
+- 앱마다 다른 파일은 세 개뿐이다. `lib/thoughts/config.ts`(경로, 이름, 화면 높이), `lib/boards/backend.ts`(테이블 조회, 이미지 저장), `lib/boards/planner.ts`(Planner 작업 접근).
+- 한쪽을 고치면 다른 쪽에 같은 파일을 복사하고 `scripts/check-shared-workspace.sh ../<다른 저장소>`로 확인한다.
 - PILOT의 타입 검사가 더 엄격하므로 공유 파일은 PILOT에서도 통과해야 한다.
-- 현재 상태: PILOT 쪽이 `config.ts`와 `image.ts`를 먼저 받았다. WANN은 Phase 2에서 같은 파일로 맞춘다.
+- PILOT 오더 무드보드(`OrderMoodboardSection`)도 같은 캔버스를 쓴다. 캔버스를 고치면 오더 화면도 확인한다.
 
 ## 6. 데이터 보존과 복구
 
@@ -76,7 +77,8 @@ Thought Library가 상위 작업 환경이고 Moodboard, Mindmap, Value Matrix�
 
 | 위험 | 대응 |
 |---|---|
-| Mindmap과 Value Matrix는 열기만 해도 0.8초 뒤 전체 JSON을 다시 저장한다. 수정일이 바뀌고, 두 창에서 열면 나중 저장이 앞 저장을 덮는다. | Phase 3 전에 실제 변경이 있을 때만 저장하고, 다른 창의 변경을 감지하도록 고친다. 그 전까지 보드 수정일을 Recent 판단에 쓰지 않는다. |
+| 기존 Mindmap과 Value Matrix는 열기만 해도 전체 JSON을 다시 저장했고, 수정 직후 화면을 옮기면 마지막 수정이 빠질 수 있었다. | 고쳤다(`use-autosave.ts`). 내용이 바뀐 때만 저장하고 화면을 떠날 때 남은 수정을 저장한다. |
+| 같은 보드를 두 창에서 고치면 나중 저장이 앞 저장을 덮는다. | Phase 3에서 다른 창의 변경을 감지하도록 고친다. |
 | 보드 삭제는 안의 내용까지 바로 지운다. | Phase 3에서 보드에도 Archive를 추가한다. |
 | PILOT 보드 이미지는 공개 버킷에 있다. | 기존 경로는 보존한다. WANN 보드 이미지는 처음부터 비공개 버킷을 쓴다. |
 | PILOT은 main에 합치면 앱이 바로 배포되고 DB 변경은 별도 승인을 기다린다. | 노트 테이블이 없어도 보드는 계속 열리도록 했다. |
@@ -86,8 +88,8 @@ Thought Library가 상위 작업 환경이고 Moodboard, Mindmap, Value Matrix�
 | 단계 | 내용 | 상태 |
 |---|---|---|
 | 0 | 코드와 DB 조사, 명세 | 완료 |
-| 1 | PILOT에 Thought Library | 구현, 검토 대기. 운영 배포 전 |
-| 2 | WANN에 보드 3종, 공유 파일 일치 | 예정 |
+| 1 | PILOT에 Thought Library | 구현. 운영 배포 전 |
+| 2 | WANN에 보드 3종, 공유 파일 일치 | 구현. Phase 1과 함께 배포 예정 |
 | 3 | 양방향 연결, Theme에 모든 자료 소속 | 예정 |
 | 4 | 통합 Graph View | 예정 |
 | 5 | 두 앱 비교 테스트와 회귀 테스트 | 예정 |
@@ -101,9 +103,11 @@ Thought Library가 상위 작업 환경이고 Moodboard, Mindmap, Value Matrix�
 |---|---|---|
 | 빠른 기록, 노트 열기, 연결 패널 | 모의 데이터로 통과 | 기존 기능 |
 | 연결 없는 노트가 Graph에 보임 | 모의 데이터로 통과 | 기존 기능 |
-| 보드 딥링크 3종, 뒤로 가기 | 모의 데이터로 통과 | Phase 2 |
-| 보드를 열어도 노드와 선이 그대로 | 모의 데이터로 통과 | Phase 2 |
-| 다른 소유자의 읽기, 연결, 업로드 차단 | 임시 DB로 통과 | Phase 2에서 같은 테스트 추가 |
+| 보드 딥링크 3종, 뒤로 가기 | 모의 데이터로 통과 | 모의 데이터로 통과 |
+| 보드를 열어도 노드와 선이 그대로 | 모의 데이터로 통과 | 모의 데이터로 통과 |
+| 보드를 열기만 하면 저장하지 않음, 수정 직후 나가도 저장됨 | 열기만 확인 | 모의 데이터로 통과 |
+| 노드에서 Planner 작업 생성과 되돌아오는 링크 | 배포 후 | 모의 데이터로 통과 |
+| 다른 소유자의 읽기, 연결, 업로드 차단 | 임시 DB로 통과 | 임시 DB로 통과(보드) |
 | 한글과 영어 부분 검색 | 임시 DB로 통과 | 기존 기능 |
-| 390px 모바일에서 가로 넘침 없음 | 통과 | Phase 2 |
+| 390px 모바일에서 가로 넘침 없음 | 모의 데이터로 통과 | 모의 데이터로 통과 |
 | 운영 환경 확인 | 배포 후 | 배포 후 |
