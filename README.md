@@ -43,7 +43,7 @@ Supabase(KORA Business)는 연결 상태만 유지하고, 테이블 생성은 �
 
 This project was built with [Lovable](https://lovable.dev).
 
-**Live app**: https://productionpilot.lovable.app
+**Live app**: https://quriqura-kora-pilot.oompaya.workers.dev (updated on every merge to main; https://productionpilot.lovable.app changes only when published in Lovable)
 
 ## Build with Lovable
 
