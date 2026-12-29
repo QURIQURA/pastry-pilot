@@ -50,12 +50,14 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { getMeta, type NodeMeta } from "@/lib/mindmap-node-meta";
-import { fetchPlannerTasks } from "@/lib/mindmap-planner";
+import { getMeta, type NodeMeta } from "@/lib/boards/mindmap-node-meta";
+import { fetchPlannerTasks } from "@/lib/boards/planner";
 import { MindmapDetailPanel, type RelNode } from "./MindmapDetailPanel";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
-import { currentUserId } from "@/lib/queries";
+import { currentUserId, uploadBoardImage } from "@/lib/boards/backend";
+import { useAutosave } from "@/lib/boards/use-autosave";
+import { BoardImage } from "./BoardImage";
 import {
   analyze,
   arrange,
@@ -66,7 +68,7 @@ import {
   type LayoutMode,
   type LEdge,
   type LNode,
-} from "@/lib/mindmap-layout";
+} from "@/lib/boards/mindmap-layout";
 
 /** DESIGN BOARD 마인드맵(2026-11-13) — Miro식 자유 캔버스. 노트(텍스트) 노드를 배치하고 선으로 연결한다.
  * 보드 한 개당 design_moodboards.mindmap(jsonb)에 {nodes, edges, viewport}를 통째로 자동 저장한다. */
@@ -225,7 +227,12 @@ function ImageNodeView({ id, data, selected, width }: NodeProps<Node<ImageData, 
       <Handles />
       <CollapseButton id={id} data={data} />
       <ProgressPill prog={data._prog} />
-      <img src={data.url} alt="" draggable={false} className="pointer-events-none block w-full" />
+      <BoardImage
+        src={data.url}
+        alt=""
+        draggable={false}
+        className="pointer-events-none block w-full"
+      />
     </div>
   );
 }
@@ -360,7 +367,13 @@ function normalizeNodes(raw: Record<string, unknown>[]): { nodes: NoteNode[]; le
   return { nodes, legacy };
 }
 
-function MindmapCanvas({ boardId, focusNodeId }: { boardId: string; focusNodeId?: string | undefined }) {
+function MindmapCanvas({
+  boardId,
+  focusNodeId,
+}: {
+  boardId: string;
+  focusNodeId?: string | undefined;
+}) {
   const [nodes, setNodes, onNodesChange] = useNodesState<NoteNode>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [loaded, setLoaded] = useState(false);
@@ -415,40 +428,44 @@ function MindmapCanvas({ boardId, focusNodeId }: { boardId: string; focusNodeId?
   }, [boardId, setNodes, setEdges, fitView]);
 
   // 변경이 멈추고 0.8초 뒤 자동 저장(선택 상태 등 일시 값은 빼고 저장).
-  useEffect(() => {
-    if (!loaded) return;
-    setStatus("saving");
-    const t = setTimeout(() => {
-      const payload = {
-        meta: metaRef.current,
-        nodes: nodes.map((n) => ({
-          id: n.id,
-          type: n.type,
-          position: n.position,
-          data: Object.fromEntries(Object.entries(n.data).filter(([k]) => !k.startsWith("_"))),
-          width: n.width,
-          height: n.height,
-        })),
-        edges: edges.map((e) => ({
-          id: e.id,
-          source: e.source,
-          target: e.target,
-          sourceHandle: e.sourceHandle,
-          targetHandle: e.targetHandle,
-          type: e.type,
-          label: e.label,
-          markerEnd: e.markerEnd,
-          markerStart: e.markerStart,
-        })),
-      };
-      void supabase
+  // 내용이 실제로 바뀌었을 때만 쓴다 — 보드를 열기만 해도 저장되던 문제를 막는다.
+  const buildPayload = () => {
+    return {
+      meta: metaRef.current,
+      nodes: nodes.map((n) => ({
+        id: n.id,
+        type: n.type,
+        position: n.position,
+        data: Object.fromEntries(Object.entries(n.data).filter(([k]) => !k.startsWith("_"))),
+        width: n.width,
+        height: n.height,
+      })),
+      edges: edges.map((e) => ({
+        id: e.id,
+        source: e.source,
+        target: e.target,
+        sourceHandle: e.sourceHandle,
+        targetHandle: e.targetHandle,
+        type: e.type,
+        label: e.label,
+        markerEnd: e.markerEnd,
+        markerStart: e.markerStart,
+      })),
+    };
+  };
+  useAutosave({
+    enabled: loaded,
+    deps: [nodes, edges],
+    build: buildPayload,
+    save: async (payload) => {
+      const { error } = await supabase
         .from("design_moodboards")
         .update({ mindmap: payload as unknown as Json, updated_at: new Date().toISOString() })
-        .eq("id", boardId)
-        .then(({ error }) => setStatus(error ? "error" : "saved"));
-    }, 800);
-    return () => clearTimeout(t);
-  }, [nodes, edges, loaded, boardId]);
+        .eq("id", boardId);
+      if (error) throw error;
+    },
+    onStatus: setStatus,
+  });
 
   const onConnect = useCallback(
     (c: Connection) =>
@@ -835,18 +852,14 @@ function MindmapCanvas({ boardId, focusNodeId }: { boardId: string; focusNodeId?
       for (const [i, file] of images.entries()) {
         const ext = file.name.split(".").pop()?.toLowerCase() || "png";
         const path = `${userId}/design/${boardId}/mindmap-${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
-        const { error } = await supabase.storage
-          .from("order-moodboards")
-          .upload(path, file, { contentType: file.type });
-        if (error) throw error;
-        const { data } = supabase.storage.from("order-moodboards").getPublicUrl(path);
+        const imageUrl = await uploadBoardImage(path, file, file.type);
         const base = at ?? centerPos();
         added.push({
           id: newId(),
           type: "image",
           position: { x: base.x + i * 30, y: base.y + i * 30 },
           width: 240,
-          data: { url: data.publicUrl },
+          data: { url: imageUrl },
         });
       }
       setNodes((ns) => [...ns, ...added]);
@@ -1675,7 +1688,13 @@ function MindmapCanvas({ boardId, focusNodeId }: { boardId: string; focusNodeId?
   );
 }
 
-export function DesignMindmap({ boardId, focusNodeId }: { boardId: string; focusNodeId?: string | undefined }) {
+export function DesignMindmap({
+  boardId,
+  focusNodeId,
+}: {
+  boardId: string;
+  focusNodeId?: string | undefined;
+}) {
   return (
     <ReactFlowProvider>
       <MindmapCanvas boardId={boardId} focusNodeId={focusNodeId} />

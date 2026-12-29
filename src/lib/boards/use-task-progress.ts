@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { fetchPlannerTasks } from "@/lib/mindmap-planner";
+import { fetchPlannerTasks } from "@/lib/boards/planner";
 
 /** 연결된 플래너 작업의 완료 여부 — 열 때·1분마다·창 복귀/변경 이벤트 때 플래너에서 다시 읽는다. */
 export function useTaskDone(taskIds: string[], enabled: boolean) {

@@ -8,8 +8,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { getMeta, type NodeMeta } from "@/lib/mindmap-node-meta";
-import { ZONE_IDS, type ZoneId } from "@/lib/value-matrix";
+import { getMeta, type NodeMeta } from "@/lib/boards/mindmap-node-meta";
+import { ZONE_IDS, type ZoneId } from "@/lib/boards/value-matrix";
 
 interface MindNodeRaw {
   id: string;

@@ -29,8 +29,8 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { getMeta, PRIORITY_LABEL, type NodeMeta } from "@/lib/mindmap-node-meta";
-import { progressText, useTaskDone } from "@/lib/use-task-progress";
+import { getMeta, PRIORITY_LABEL, type NodeMeta } from "@/lib/boards/mindmap-node-meta";
+import { progressText, useTaskDone } from "@/lib/boards/use-task-progress";
 import {
   CARD_H,
   CARD_W,
@@ -48,7 +48,8 @@ import {
   type MatrixConfig,
   type MatrixSaved,
   type ZoneId,
-} from "@/lib/value-matrix";
+} from "@/lib/boards/value-matrix";
+import { useAutosave } from "@/lib/boards/use-autosave";
 import { MindmapDetailPanel } from "./MindmapDetailPanel";
 import { MatrixImportDialog } from "./MatrixImportDialog";
 
@@ -317,7 +318,13 @@ function applyGeometry(nodes: MNode[], geo: Geometry, unOpen: boolean): MNode[] 
 
 const newId = () => `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
-function MatrixCanvas({ boardId, focusCardId }: { boardId: string; focusCardId?: string | undefined }) {
+function MatrixCanvas({
+  boardId,
+  focusCardId,
+}: {
+  boardId: string;
+  focusCardId?: string | undefined;
+}) {
   const [nodes, setNodes, onNodesChange] = useNodesState<MNode>([]);
   const [loaded, setLoaded] = useState(false);
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -427,46 +434,50 @@ function MatrixCanvas({ boardId, focusCardId }: { boardId: string; focusCardId?:
   }, [unOpen]);
 
   // 변경이 멈추고 0.8초 뒤 자동 저장(위치는 구역 안 순서로 저장).
-  useEffect(() => {
-    if (!loaded) return;
-    setStatus("saving");
-    const t = setTimeout(() => {
-      const cfg = mergeConfig();
-      for (const n of nodes) {
-        if (n.type === "zone") {
-          const z = n.data["zone"] as ZoneId;
-          cfg.zones[z] = { title: String(n.data["title"] ?? ""), sub: String(n.data["sub"] ?? "") };
-        } else if (n.type === "axis") {
-          cfg.axes[n.data["axis"] as AxisKey] = String(n.data["text"] ?? "");
-        }
+  const buildPayload = () => {
+    const cfg = mergeConfig();
+    for (const n of nodes) {
+      if (n.type === "zone") {
+        const z = n.data["zone"] as ZoneId;
+        cfg.zones[z] = { title: String(n.data["title"] ?? ""), sub: String(n.data["sub"] ?? "") };
+      } else if (n.type === "axis") {
+        cfg.axes[n.data["axis"] as AxisKey] = String(n.data["text"] ?? "");
       }
-      const ordered = nodes
-        .filter(isCard)
-        .sort(
-          (a, b) =>
-            ZONE_IDS.indexOf(cd(a).quad) - ZONE_IDS.indexOf(cd(b).quad) ||
-            cd(a).ord - cd(b).ord ||
-            a.id.localeCompare(b.id),
-        );
-      const payload: MatrixSaved = {
-        meta: { v: 2 },
-        config: { ...cfg, unOpen },
-        cards: ordered.map((n) => ({
-          id: n.id,
-          quad: cd(n).quad,
-          title: cd(n).title,
-          ...(cd(n).meta ? { meta: cd(n).meta as NodeMeta } : {}),
-          ...(cd(n).src ? { src: cd(n).src as string } : {}),
-        })),
-      };
-      void supabase
+    }
+    const ordered = nodes
+      .filter(isCard)
+      .sort(
+        (a, b) =>
+          ZONE_IDS.indexOf(cd(a).quad) - ZONE_IDS.indexOf(cd(b).quad) ||
+          cd(a).ord - cd(b).ord ||
+          a.id.localeCompare(b.id),
+      );
+    const payload: MatrixSaved = {
+      meta: { v: 2 },
+      config: { ...cfg, unOpen },
+      cards: ordered.map((n) => ({
+        id: n.id,
+        quad: cd(n).quad,
+        title: cd(n).title,
+        ...(cd(n).meta ? { meta: cd(n).meta as NodeMeta } : {}),
+        ...(cd(n).src ? { src: cd(n).src as string } : {}),
+      })),
+    };
+    return payload;
+  };
+  useAutosave({
+    enabled: loaded,
+    deps: [nodes, unOpen],
+    build: buildPayload,
+    save: async (payload) => {
+      const { error } = await supabase
         .from("design_moodboards")
         .update({ matrix: payload as unknown as Json, updated_at: new Date().toISOString() })
-        .eq("id", boardId)
-        .then(({ error }) => setStatus(error ? "error" : "saved"));
-    }, 800);
-    return () => clearTimeout(t);
-  }, [nodes, loaded, boardId, unOpen]);
+        .eq("id", boardId);
+      if (error) throw error;
+    },
+    onStatus: setStatus,
+  });
 
   const cards = useMemo(() => nodes.filter(isCard), [nodes]);
 
@@ -623,7 +634,8 @@ function MatrixCanvas({ boardId, focusCardId }: { boardId: string; focusCardId?:
     if (cd(card).quad === "unassigned" && !unOpen) setUnOpen(true);
     setPanelId(focusCardId);
     setTimeout(
-      () => void fitView({ nodes: [{ id: focusCardId }], duration: 350, maxZoom: 1.3, padding: 1.4 }),
+      () =>
+        void fitView({ nodes: [{ id: focusCardId }], duration: 350, maxZoom: 1.3, padding: 1.4 }),
       200,
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps

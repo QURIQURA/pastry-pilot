@@ -8,14 +8,14 @@ import {
   type NodeMeta,
   type NodeStatus,
   type Priority,
-} from "@/lib/mindmap-node-meta";
+} from "@/lib/boards/mindmap-node-meta";
 import {
   createPlannerTask,
   fetchPlannerTasks,
   searchPlannerTasks,
   setPlannerTaskDone,
   type PlannerTaskRef,
-} from "@/lib/mindmap-planner";
+} from "@/lib/boards/planner";
 
 /** 마인드맵 우측 노드 상세 패널(2026-11-13) — 캔버스 위에 겹쳐 열려서 캔버스 크기·뷰포트를 바꾸지 않는다. */
 export interface RelNode {
