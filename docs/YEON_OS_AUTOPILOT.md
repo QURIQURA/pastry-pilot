@@ -28,7 +28,7 @@ Do not ask the owner again for anything marked done here; re-run the status chec
 | --- | --- |
 | `SUPABASE_DB_URL` | SQL runs through the Management API with the existing `SUPABASE_ACCESS_TOKEN`, so no database password is stored in GitHub. It stays an optional override for local runs. |
 | `DEV_BOARD_INGEST_TOKEN` | Workflows record progress with `yeon_ops.dev_board_record(...)` through the same Management API. The planned `dev-board-ingest` edge function was removed, so there is no extra public endpoint. |
-| `APP_URL` | Defaults to `https://quriqura-kora-pilot.oompaya.workers.dev/`, the Worker name `deploy.yml` pins. Set the repository variable only if the address changes. |
+| `APP_URL` | Defaults to `https://shcs-pilot.oompaya.workers.dev/`, the Worker name `deploy.yml` pins. Set the repository variable only if the address changes. |
 | `supabase-auto` environment | GitHub creates it on first use. It has no rules and is used for low-risk deploys only. |
 
 ### Still needed (owner only, needs your GitHub admin login)
